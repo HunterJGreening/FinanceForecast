@@ -1,0 +1,33 @@
+SHEET: Snapshots
+state=visible max_row=26 max_col=15 dims=A1:O26
+merged=[]
+freeze=B6
+data_validations_count=0
+conditional_formatting_rules=0
+auto_filter=None
+R1: A1='Locked Weekly Forecast Snapshots'
+R2: A2="At the start of each week: on Forecast copy that week's column, rows 66–83, ...
+R4: A4='Week #' | B4=1 | C4=2 | D4=3 | E4=4 | F4=5 | G4=6 | H4=7 | I4=8 | J4=9 | K4=10 | L4=11 | M4=12 | N4=13 | O4='13-wk'
+R5: A5='Week commencing' | B5={F}=Setup!$B$5 | C5={F}=B5+7 | D5={F}=C5+7 | E5={F}=D5+7 | F5={F}=E5+7 | G5={F}=F5+7 | H5={F}=G5+7 | I5={F}=H5+7 | J5={F}=I5+7 | K5={F}=J5+7 | L5={F}=K5+7 | M5={F}=L5+7 | N5={F}=M5+7 | O5='Total'
+R6: A6='Status' | B6={F}=IF(COUNT(B9:B25)>0,"Locked","Live") | C6={F}=IF(COUNT(C9:C25)>0,"Locked","Live") | D6={F}=IF(COUNT(D9:D25)>0,"Locked","Live") | E6={F}=IF(COUNT(E9:E25)>0,"Locked","Live") | F6={F}=IF(COUNT(F9:F25)>0,"Locked","Live") | G6={F}=IF(COUNT(G9:G25)>0,"Locked","Live") | H6={F}=IF(COUNT(H9:H25)>0,"Locked","Live") | I6={F}=IF(COUNT(I9:I25)>0,"Locked","Live") | J6={F}=IF(COUNT(J9:J25)>0,"Locked","Live") | K6={F}=IF(COUNT(K9:K25)>0,"Locked","Live") | L6={F}=IF(COUNT(L9:L25)>0,"Locked","Live") | M6={F}=IF(COUNT(M9:M25)>0,"Locked","Live") | N6={F}=IF(COUNT(N9:N25)>0,"Locked","Live")
+R7: A7='LOCKED FORECAST (paste values here – yellow)'
+R8: A8={F}=Forecast!A69 | B8=446741
+R9: A9={F}=Forecast!A70 | B9=0
+R10: A10={F}=Forecast!A71 | B10=0
+R11: A11={F}=Forecast!A72 | B11=0
+R12: A12={F}=Forecast!A73 | B12=88291.37
+R13: A13={F}=Forecast!A74 | B13=0
+R14: A14={F}=Forecast!A75 | B14=0
+R15: A15={F}=Forecast!A76 | B15=120000
+R16: A16={F}=Forecast!A77 | B16=39612
+R17: A17={F}=Forecast!A78 | B17=16000
+R18: A18={F}=Forecast!A79 | B18=0
+R19: A19={F}=Forecast!A80 | B19=0
+R20: A20={F}=Forecast!A81 | B20=0
+R21: A21={F}=Forecast!A82 | B21=0
+R22: A22={F}=Forecast!A83 | B22=0
+R23: A23={F}=Forecast!A84 | B23=0
+R24: A24={F}=Forecast!A85 | B24=263903.37
+R25: A25={F}=Forecast!A86 | B25=-263903.37
+R26: A26={F}=Forecast!A87 | B26=182837.63
+---FORMULA_COUNT_SAMPLE=45---

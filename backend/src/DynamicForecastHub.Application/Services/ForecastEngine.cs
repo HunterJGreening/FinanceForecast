@@ -1,0 +1,160 @@
+using DynamicForecastHub.Application.Abstractions;
+using DynamicForecastHub.Domain.Entities;
+using DynamicForecastHub.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace DynamicForecastHub.Application.Services;
+
+/// <summary>
+/// Builds a single Expected 13-week schedule from AR/AP (Setup lag + overrides)
+/// + Block-B planned cash (Recurring helper). Matches workbook v2.2 (no scenarios).
+/// </summary>
+public sealed class ForecastEngine(
+    IAppDbContext db,
+    IAuditService audit,
+    ISetupService setupService,
+    IRecurringService recurring,
+    IFxService fxService) : IForecastEngine
+{
+    private const int WeekCount = 13;
+
+    public async Task<ForecastRun> RunAsync(string actor, CancellationToken cancellationToken = default)
+    {
+        var setup = await setupService.GetEntityAsync(cancellationToken);
+        var asOf = setup.Week1Commencing;
+        var openingCash = setup.OpeningCash;
+        var scenario = ForecastScenario.Expected;
+
+        await fxService.RefreshAllOpenItemFxAsync(actor, cancellationToken);
+
+        var arOverrides = (await db.ArOverrides.AsNoTracking().ToListAsync(cancellationToken))
+            .ToDictionary(o => o.InvoiceNumber, StringComparer.OrdinalIgnoreCase);
+        var apOverrides = (await db.ApOverrides.AsNoTracking().ToListAsync(cancellationToken))
+            .ToDictionary(o => o.InvoiceNumber, StringComparer.OrdinalIgnoreCase);
+
+        var ar = await db.ArOpenItems.ToListAsync(cancellationToken);
+        var ap = await db.ApOpenItems.ToListAsync(cancellationToken);
+
+        var run = new ForecastRun
+        {
+            CreatedBy = actor,
+            AsOfDate = asOf,
+            OpeningCash = openingCash,
+            Status = "Completed",
+            Notes = $"v2.2 Expected-only; AR={ar.Count}, AP={ap.Count}; week1={asOf:yyyy-MM-dd}"
+        };
+
+        foreach (var item in ar)
+        {
+            arOverrides.TryGetValue(item.InvoiceNumber, out var ov);
+            if (ov?.IncludeStatus == "Exclude") continue;
+
+            var cashDate = ov?.ExpectedReceiptDate ?? item.DueDate.AddDays(setup.ArLagDays);
+            if (cashDate < setup.Week1Commencing) cashDate = setup.Week1Commencing;
+            var week = setup.WeekForCashDate(cashDate);
+            if (week is null) continue;
+
+            var amount = Math.Round(item.OutstandingAud ?? item.RemainingAmount, 2);
+            var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
+                ov?.LineItemKey ?? item.LineItemKey ?? "customer_receipts");
+            if (!CashflowLineItemCatalog.ReceiptKeys.Contains(lineKey))
+                lineKey = "customer_receipts";
+
+            run.Lines.Add(MakeLine(
+                setup, week.Value, scenario, ForecastFlow.Inflow, ForecastCategory.Revenue,
+                amount, item.CustomerName, item.InvoiceNumber,
+                $"{item.CustomerName} · {item.InvoiceNumber}",
+                $"Customer receipt W{week}",
+                nameof(LineageEntityType.ArOpenItem), item.Id,
+                lineKey));
+        }
+
+        foreach (var item in ap)
+        {
+            apOverrides.TryGetValue(item.InvoiceNumber, out var ov);
+            if (ov?.PayStatus == "Hold") continue;
+
+            var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
+                ov?.LineItemKey ?? CashflowLineItemCatalog.ApDefaultKey);
+            if (!CashflowLineItemCatalog.PaymentKeys.Contains(lineKey))
+                lineKey = CashflowLineItemCatalog.ApDefaultKey;
+
+            var cashDate = ov?.PayDate ?? item.DueDate.AddDays(setup.ApLagDays);
+            if (cashDate < setup.Week1Commencing) cashDate = setup.Week1Commencing;
+            var week = setup.WeekForCashDate(cashDate);
+            if (week is null) continue;
+
+            var remainingAud = item.OutstandingAud ?? item.RemainingAmount;
+            var amount = Math.Round(remainingAud, 2);
+            run.Lines.Add(MakeLine(
+                setup, week.Value, scenario, ForecastFlow.Outflow, ForecastCategory.Expense,
+                amount, item.VendorName, item.InvoiceNumber,
+                $"{item.VendorName} · {item.InvoiceNumber}",
+                $"AP {lineKey} W{week}",
+                nameof(LineageEntityType.ApOpenItem), item.Id,
+                lineKey));
+        }
+
+        await recurring.AddLinesForScenarioAsync(run, scenario, setup, cancellationToken);
+
+        decimal running = openingCash;
+        for (var week = 1; week <= WeekCount; week++)
+        {
+            var inflow = run.Lines
+                .Where(l => l.Scenario == scenario && l.WeekNumber == week && l.Flow == ForecastFlow.Inflow)
+                .Sum(l => l.Amount);
+            var outflow = run.Lines
+                .Where(l => l.Scenario == scenario && l.WeekNumber == week && l.Flow == ForecastFlow.Outflow)
+                .Sum(l => l.Amount);
+            running += inflow - outflow;
+
+            run.Lines.Add(MakeLine(
+                setup, week, scenario, ForecastFlow.Cash, ForecastCategory.Cash,
+                Math.Round(running, 2), "Cash position", $"W{week:00}-CASH",
+                $"Closing cash · Week {week}",
+                "Opening + receipts − payments",
+                ar.FirstOrDefault() is not null
+                    ? nameof(LineageEntityType.ArOpenItem)
+                    : nameof(LineageEntityType.ApOpenItem),
+                ar.FirstOrDefault()?.Id ?? ap.FirstOrDefault()?.Id,
+                null));
+        }
+
+        foreach (var line in run.Lines)
+            line.ForecastRunId = run.Id;
+
+        db.ForecastRuns.Add(run);
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.WriteAsync(actor, "Forecast.Run", nameof(ForecastRun), run.Id,
+            new { run.OpeningCash, LineCount = run.Lines.Count, Weeks = WeekCount }, cancellationToken);
+        return run;
+    }
+
+    private static ForecastLine MakeLine(
+        ForecastSetup setup, int week, ForecastScenario scenario, ForecastFlow flow,
+        ForecastCategory category, decimal amount, string party, string invoice,
+        string label, string explanation, string sourceType, Guid? sourceId,
+        string? lineItemKey)
+    {
+        var source = lineItemKey is null || flow == ForecastFlow.Cash
+            ? sourceType
+            : $"{sourceType}|{lineItemKey}";
+
+        return new()
+        {
+            WeekNumber = week,
+            HorizonDays = week * 7,
+            PeriodEnd = setup.WeekCommencing(week).AddDays(6),
+            Category = category,
+            Scenario = scenario,
+            Flow = flow,
+            Amount = amount,
+            PartyName = party,
+            InvoiceNumber = invoice,
+            Label = label,
+            Explanation = explanation,
+            SourceType = source,
+            SourceId = sourceId
+        };
+    }
+}

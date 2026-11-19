@@ -1,0 +1,56 @@
+SHEET: Setup
+state=visible max_row=51 max_col=5 dims=A1:E51
+merged=[]
+freeze=None
+data_validations_count=1
+  DV sqref=B8 type=whole formula1=0 formula2=13 allow_blank=False
+conditional_formatting_rules=0
+auto_filter=None
+R1: A1='13-Week Cashflow Forecast – Setup'
+R3: A3='Business name' | B3='iVolve PTY LTD'
+R4: A4='Currency' | B4='AUD'
+R5: A5='Week 1 commencing (a Monday)' | B5=datetime.datetime(2026, 11, 16, 0, 0)
+R6: A6='Opening cash balance (start of Week 1)' | B6=446741
+R7: A7='Minimum cash buffer' | B7=0
+R8: A8='Last CLOSED week (0–13): weeks up to this use bank actuals' | B8=1
+R9: A9='Customers pay this many days after due date (avg)' | B9=7
+R10: A10='Suppliers are paid this many days after due date (avg)' | B10=45
+R12: A12='Checks & key numbers' | D12='Data checks (refresh each week)'
+R13: A13='Week 1 date is a Monday?' | B13={F}=IF(WEEKDAY(B5,2)=1,"OK","Not a Monday") | D13='AR reconciles to report' | E13={F}=IF(ABS(AR!O12)<0.5,"OK","CHECK AR")
+R14: A14='Manual adjustment cells filled in (Forecast block B)' | B14={F}=COUNT(Forecast!B27:N28)+COUNT(Forecast!B30:N41) | D14='AP reconciles to report' | E14={F}=IF(ABS(AP!O24)<0.5,"OK","CHECK AP")
+R15: A15='Net manual adjustment to cash, 13 weeks (Forecast block B)' | B15={F}=Forecast!O43 | D15='Bank lines defaulted to Other (no rule)' | E15={F}=COUNTIF(Bank!I6:I2005,"Defaulted*")
+R16: A16='Lowest rolling closing cash' | B16={F}=MIN(Forecast!B87:N87) | D16='Bank lines outside weeks 1–13' | E16={F}=COUNTIF(Bank!J6:J2005,"Before*")+COUNTIF(Bank!J6:J2005,"After*")
+R17: A17='Weeks rolling forecast closes below buffer' | B17={F}=SUMPRODUCT(--(Forecast!B87:N87<B7)) | D17='Possible duplicate bank lines' | E17={F}=COUNTIF(Bank!J6:J2005,"Possible*")
+R18: A18='Weeks with a locked forecast snapshot' | B18={F}=COUNTIF(Snapshots!B6:N6,"Locked") | D18='Bank balance difference (statement – calc.)' | E18={F}=Bank!S10
+R19: D19='Bank lines with no AUD amount (FX rate / Dr-Cr)' | E19={F}=COUNTIF(Bank!J6:J2005,"No AUD*")
+R20: A20='Line items (rename here – flows to every sheet)' | B20='Type'
+R21: A21='Customer receipts' | B21='Receipt'
+R22: A22='Other receipts' | B22='Receipt'
+R23: A23='Vendor Payments' | B23='Payment'
+R24: A24='Sundry Payments' | B24='Payment'
+R25: A25='AMEX/ANZ VISA' | B25='Payment'
+R26: A26='Payroll' | B26='Payment'
+R27: A27='PAYG' | B27='Payment'
+R28: A28='Super' | B28='Payment'
+R29: A29='Rent' | B29='Payment'
+R30: A30='GST/BAS' | B30='Payment'
+R31: A31='Payroll Tax' | B31='Payment'
+R32: A32='Interest' | B32='Payment'
+R33: A33='Loan' | B33='Payment'
+R34: A34='Other Payments' | B34='Payment'
+R35: A35='Ignore (internal transfer)' | B35='Ignore'
+R38: A38='How to use – weekly routine'
+R39: A39='• Blue text on yellow = cells you type or paste into. Black = formulas. Gree...
+R40: A40='1. AR tab: clear A15:E514, paste the aged receivables (open invoices) report...
+R41: A41='   Overdue items fall into Week 1. Customer / supplier timing = due date + t...
+R42: A42='   Overrides (promised pay date, exclude/hold, cost line) live in the side t...
+R43: A43="2. Bank Extract tab: paste each week's bank extract (columns A:V, all accoun...
+R44: A44="   Fix any 'Defaulted' lines by adding a rule on Rules or choosing a categor...
+R45: A45="3. Set 'Last CLOSED week' above. Closed weeks switch to bank actuals and the...
+R46: A46='4. Enter payroll, PAYG, super, rent, GST/BAS, payroll tax, interest, card pa...
+R47: A47="5. Lock the week's forecast: on Forecast copy the current week's column, row...
+R48: A48='   Variance compares actuals to the locked snapshot; with no snapshot it fal...
+R49: A49='• Forecast base (block A) = AR/AP expected cash only. Manual adjustments (bl...
+R50: A50='• Variance shows impact on cash: positive = favourable, negative (red) = unf...
+R51: A51="• 'Ignore' is for transfers between accounts that are both in this forecast....
+---FORMULA_COUNT_SAMPLE=13---

@@ -1,0 +1,19 @@
+SHEET: AR Pivot
+state=visible max_row=33 max_col=10 dims=C3:J33
+merged=[]
+freeze=None
+data_validations_count=0
+conditional_formatting_rules=0
+auto_filter=None
+R3: C3='Sum of Outstanding (incl. GST)' | D3='Column Labels'
+R4: C4='Row Labels' | D4=3 | E4=4 | F4=5 | G4=6 | H4=7 | I4=8 | J4='Grand Total'
+R5: C5='Emeco International Pty Ltd' | D5=13533.849999999999 | E5=9130 | F5=170144.59 | G5=1375 | J5=194183.44
+R6: C6='Genesis Mining Services Pty Ltd' | F6=7700 | G6=14344 | J6=22044
+R7: C7='Jellinbah Mining Pty Ltd' | E7=24882 | F7=924 | J7=25806
+R8: C8='Komatsu Australia Pty Ltd ' | D8=187597.85 | E8=146133.08 | F8=302044.88 | G8=39608.64 | J8=675384.4500000001
+R9: C9='Komatsu Modular Mining Systems Inc' | F9=8698 | J9=8698
+R10: C10='MACA Mining Pty Ltd' | E10=793967.52 | F10=9187.99 | I10=7722 | J10=810877.51
+R11: C11='PT Komatsu Marketing and Support Indonesia' | H11=45365.18 | J11=45365.18
+R12: C12='Thiess Pty Ltd' | D12=773980.6199999996 | F12=14037.21 | I12=87128.36 | J12=875146.1899999996
+R13: C13='Grand Total' | D13=975112.3199999996 | E13=974112.6 | F13=512736.67 | G13=55327.64 | H13=45365.18 | I13=94850.36 | J13=2657504.7699999996
+---FORMULA_COUNT_SAMPLE=0---

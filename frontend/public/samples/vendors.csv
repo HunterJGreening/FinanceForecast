@@ -1,0 +1,46 @@
+vendor_id,name,category,region,payment_terms,currency,tax_rate,typical_min,typical_max,cadence_days
+VEND-0001,Komatsu Genuine Parts AU,Parts Inventory,AU-WA,Net 30,AUD,0.10,689.00,52744.00,18
+VEND-0002,Hitachi Construction Parts,Parts Inventory,AU-QLD,Net 45,AUD,0.10,904.00,51196.00,18
+VEND-0003,Caterpillar Reman Components,Parts Inventory,US-IL,Net 30,USD,0.00,740.00,51591.00,18
+VEND-0004,Mining Sensor Tech Pty Ltd,Parts Inventory,AU-NSW,Net 30,AUD,0.10,861.00,41499.00,18
+VEND-0005,Telemetry Modules Inc,Parts Inventory,US-CA,Net 30,USD,0.00,841.00,47473.00,18
+VEND-0006,Outback Freight Solutions,Freight,AU-WA,Net 14,AUD,0.10,310.00,13185.00,12
+VEND-0007,Transcontinental Haulage,Freight,AU-QLD,Net 30,AUD,0.10,348.00,12705.00,12
+VEND-0008,Pacific Rim Logistics,Freight,US-CA,Net 30,USD,0.00,323.00,12306.00,12
+VEND-0009,RailLink Bulk Freight,Freight,AU-NSW,Net 30,AUD,0.10,309.00,11301.00,12
+VEND-0010,AWS Cloud Services,Cloud Hosting,US-VA,Net 30,USD,0.00,956.00,32552.00,30
+VEND-0011,Microsoft Azure Subscriptions,Cloud Hosting,US-WA,Net 30,USD,0.00,795.00,32040.00,30
+VEND-0012,Telstra Business Connectivity,Cloud Hosting,AU-NSW,Net 30,AUD,0.10,847.00,29398.00,30
+VEND-0013,Satellite Uplink Providers,Cloud Hosting,AU-ACT,Net 30,AUD,0.10,995.00,33481.00,30
+VEND-0014,Pilbara Field Contractors,Subcontract Labour,AU-WA,Net 14,AUD,0.10,2797.00,63865.00,14
+VEND-0015,Hunter Electrical Services,Subcontract Labour,AU-NSW,Net 30,AUD,0.10,2729.00,67286.00,14
+VEND-0016,Desert Welding & Fab,Subcontract Labour,AU-QLD,Net 30,AUD,0.10,2566.00,65662.00,14
+VEND-0017,Rocky Mountain Tech Crews,Subcontract Labour,US-CO,Net 30,USD,0.00,2638.00,75326.00,14
+VEND-0018,Southwest Install Teams,Subcontract Labour,US-AZ,Net 45,USD,0.00,2777.00,76564.00,14
+VEND-0019,Perth CBD Office Leasing,Facilities,AU-WA,Net 30,AUD,0.10,1089.00,32860.00,30
+VEND-0020,Brisbane Warehouse Trust,Facilities,AU-QLD,Net 30,AUD,0.10,1258.00,32724.00,30
+VEND-0021,Denver Tech Park LLC,Facilities,US-CO,Net 30,USD,0.00,1287.00,36685.00,30
+VEND-0022,Utilities — Synergy WA,Facilities,AU-WA,Net 14,AUD,0.10,1055.00,38538.00,30
+VEND-0023,Utilities — Ergon Energy,Facilities,AU-QLD,Net 14,AUD,0.10,1165.00,33941.00,30
+VEND-0024,QBE Mining Insurance,Insurance,AU-NSW,Net 30,AUD,0.10,8484.00,173352.00,90
+VEND-0025,Lloyds Specialty Cover,Insurance,AU-NSW,Net 30,AUD,0.10,7413.00,203407.00,90
+VEND-0026,Zurich Industrial US,Insurance,US-NY,Net 30,USD,0.00,8969.00,168894.00,90
+VEND-0027,Deloitte Assurance AU,Professional Services,AU-NSW,Net 30,AUD,0.10,1484.00,42148.00,45
+VEND-0028,Mining Law Partners,Professional Services,AU-WA,Net 30,AUD,0.10,1642.00,49340.00,45
+VEND-0029,CyberSec Audit Group,Professional Services,US-VA,Net 45,USD,0.00,1658.00,50374.00,45
+VEND-0030,Training & Competency Co,Professional Services,AU-QLD,Net 30,AUD,0.10,1661.00,40622.00,45
+VEND-0031,Industrial Uniform Supply,Facilities,AU-NSW,Net 30,AUD,0.10,1285.00,33464.00,30
+VEND-0032,Lubricants Australia,Parts Inventory,AU-VIC,Net 30,AUD,0.10,702.00,51305.00,18
+VEND-0033,Hydraulic Hose Direct,Parts Inventory,AU-QLD,Net 14,AUD,0.10,689.00,51981.00,18
+VEND-0034,TyreMax Mining Tyres,Parts Inventory,AU-WA,Net 45,AUD,0.10,815.00,52153.00,18
+VEND-0035,GPS Correction Network,Cloud Hosting,AU-ACT,Net 30,AUD,0.10,911.00,27409.00,30
+VEND-0036,Intermodal Shipping APAC,Freight,AU-NSW,Net 30,AUD,0.10,306.00,12434.00,12
+VEND-0037,FedEx Freight Heavy,Freight,US-TN,Net 30,USD,0.00,382.00,14088.00,12
+VEND-0038,OnSite Safety Equipment,Parts Inventory,AU-WA,Net 30,AUD,0.10,828.00,46171.00,18
+VEND-0039,Calibration Labs Australia,Professional Services,AU-VIC,Net 30,AUD,0.10,1520.00,50211.00,45
+VEND-0040,Diesel Fuel Wholesale QLD,Parts Inventory,AU-QLD,Net 7,AUD,0.10,839.00,42243.00,18
+VEND-0041,Office Supplies Metro,Facilities,AU-NSW,Net 14,AUD,0.10,1033.00,35655.00,30
+VEND-0042,Waste Management Mining,Facilities,AU-WA,Net 30,AUD,0.10,1266.00,33869.00,30
+VEND-0043,NBN Enterprise Circuits,Cloud Hosting,AU-NSW,Net 30,AUD,0.10,926.00,25472.00,30
+VEND-0044,Cisco Hardware Resellers,Parts Inventory,US-CA,Net 30,USD,0.00,718.00,53129.00,18
+VEND-0045,Local Council Rates — WA,Facilities,AU-WA,Net 30,AUD,0.10,1125.00,37463.00,30

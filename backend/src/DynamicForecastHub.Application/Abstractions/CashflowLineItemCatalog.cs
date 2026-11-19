@@ -1,0 +1,131 @@
+using DynamicForecastHub.Domain.Enums;
+
+namespace DynamicForecastHub.Application.Abstractions;
+
+/// <summary>
+/// Excel Setup line items for workbook 13-week-cashflow-forecast_v2.2_AP_FX
+/// (Setup!A21:A35).
+/// </summary>
+public static class CashflowLineItemCatalog
+{
+    public const string InvoicePrefix = "REC-";
+
+    public static readonly IReadOnlyList<CashflowLineItemDto> Items =
+    [
+        new("customer_receipts", "Customer receipts", ForecastFlow.Inflow, "Receipt", false),
+        new("other_receipts", "Other receipts", ForecastFlow.Inflow, "Receipt", false),
+        new("vendor_payments", "Vendor Payments", ForecastFlow.Outflow, "Payment", false),
+        new("sundry_payments", "Sundry Payments", ForecastFlow.Outflow, "Payment", false),
+        new("amex_visa", "AMEX/ANZ VISA", ForecastFlow.Outflow, "Payment", false),
+        new("payroll", "Payroll", ForecastFlow.Outflow, "Payment", false),
+        new("payg", "PAYG", ForecastFlow.Outflow, "Payment", false),
+        new("super", "Super", ForecastFlow.Outflow, "Payment", false),
+        new("rent", "Rent", ForecastFlow.Outflow, "Payment", false),
+        new("gst_bas", "GST/BAS", ForecastFlow.Outflow, "Payment", false),
+        new("payroll_tax", "Payroll Tax", ForecastFlow.Outflow, "Payment", false),
+        new("interest", "Interest", ForecastFlow.Outflow, "Payment", false),
+        new("loan", "Loan", ForecastFlow.Outflow, "Payment", false),
+        new("other_payments", "Other Payments", ForecastFlow.Outflow, "Payment", false),
+        new("ignore", "Ignore (internal transfer)", ForecastFlow.Cash, "Ignore", true),
+    ];
+
+    public static readonly IReadOnlyList<string> ForecastKeys =
+    [
+        "customer_receipts", "other_receipts",
+        "vendor_payments", "sundry_payments", "amex_visa",
+        "payroll", "payg", "super", "rent", "gst_bas", "payroll_tax", "interest", "loan", "other_payments",
+    ];
+
+    public static readonly IReadOnlyList<string> ReceiptKeys = ["customer_receipts", "other_receipts"];
+
+    public static readonly IReadOnlyList<string> PaymentKeys =
+    [
+        "vendor_payments", "sundry_payments", "amex_visa",
+        "payroll", "payg", "super", "rent", "gst_bas", "payroll_tax", "interest", "loan", "other_payments",
+    ];
+
+    public static CashflowLineItemDto? Find(string key) =>
+        Items.FirstOrDefault(i => i.Key.Equals(MigrateLegacyKey(key), StringComparison.OrdinalIgnoreCase));
+
+    public static string Label(string key, IReadOnlyDictionary<string, string>? overrides = null)
+    {
+        var normalized = MigrateLegacyKey(key);
+        if (overrides is not null && overrides.TryGetValue(normalized, out var custom) && !string.IsNullOrWhiteSpace(custom))
+            return custom;
+        // Also allow override keyed by legacy name
+        if (overrides is not null && overrides.TryGetValue(key, out var legacyCustom) && !string.IsNullOrWhiteSpace(legacyCustom))
+            return legacyCustom;
+        return Find(normalized)?.DefaultLabel ?? key;
+    }
+
+    public static string InvoiceNumber(string key) =>
+        $"{InvoicePrefix}{MigrateLegacyKey(key).Trim().ToUpperInvariant()}";
+
+    public static string? KeyFromInvoice(string invoiceNumber)
+    {
+        if (!invoiceNumber.StartsWith(InvoicePrefix, StringComparison.OrdinalIgnoreCase)
+            && !invoiceNumber.StartsWith("PLAN-", StringComparison.OrdinalIgnoreCase)
+            && !invoiceNumber.Equals("PAYROLL", StringComparison.OrdinalIgnoreCase)
+            && !invoiceNumber.Equals("RENT", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (invoiceNumber.Equals("PAYROLL", StringComparison.OrdinalIgnoreCase)) return "payroll";
+        if (invoiceNumber.Equals("RENT", StringComparison.OrdinalIgnoreCase)) return "rent";
+
+        var prefix = invoiceNumber.StartsWith(InvoicePrefix, StringComparison.OrdinalIgnoreCase)
+            ? InvoicePrefix
+            : "PLAN-";
+        var raw = invoiceNumber[prefix.Length..].Trim().ToLowerInvariant();
+        raw = MigrateLegacyKey(raw);
+        return Find(raw) is null ? null : raw;
+    }
+
+    /// <summary>Maps legacy app keys and workbook label-ish tokens onto v2.2 keys.</summary>
+    public static string MigrateLegacyKey(string key)
+    {
+        var k = key.Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_').Replace('&', '_');
+        while (k.Contains("__", StringComparison.Ordinal))
+            k = k.Replace("__", "_", StringComparison.Ordinal);
+
+        return k switch
+        {
+            "other_operating_income" or "financing_inflows" or "other_inflows" => "other_receipts",
+            "supplier_ap" or "suppliers" or "vendor_payment" or "vendorpayments" => "vendor_payments",
+            "sundry" or "sundry_payment" => "sundry_payments",
+            "amex" or "anz_visa" or "amex_anz_visa" or "card" => "amex_visa",
+            "utilities" or "insurance" or "capex" or "other_outflows" => "other_payments",
+            "tax" or "tax_bas" or "gst" or "bas" or "gst_bas_payg" => "gst_bas",
+            "debt" or "loan_repayments" => "loan",
+            "payroll_super" or "payroll_and_super" => "payroll",
+            "superann" or "superannuation" => "super",
+            "payg_withholding" => "payg",
+            "payrolltax" => "payroll_tax",
+            "rent_occupancy" or "rent_and_occupancy" => "rent",
+            "other_payment" => "other_payments",
+            "customer_receipt" => "customer_receipts",
+            "other_receipt" => "other_receipts",
+            _ => k
+        };
+    }
+
+    /// <summary>Resolve a category from a workbook Setup label (e.g. "Vendor Payments").</summary>
+    public static string? KeyFromLabel(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return null;
+        var exact = Items.FirstOrDefault(i =>
+            i.DefaultLabel.Equals(label.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact.Key;
+        return MigrateLegacyKey(label) is { } migrated && Find(migrated) is not null
+            ? migrated
+            : null;
+    }
+
+    public static string ApDefaultKey => "vendor_payments";
+}
+
+public sealed record CashflowLineItemDto(
+    string Key,
+    string DefaultLabel,
+    ForecastFlow Flow,
+    string Type,
+    bool BankOnly);

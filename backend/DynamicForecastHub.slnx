@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DynamicForecastHub.Api/DynamicForecastHub.Api.csproj" />
+    <Project Path="src/DynamicForecastHub.Application/DynamicForecastHub.Application.csproj" />
+    <Project Path="src/DynamicForecastHub.Domain/DynamicForecastHub.Domain.csproj" />
+    <Project Path="src/DynamicForecastHub.Infrastructure/DynamicForecastHub.Infrastructure.csproj" />
+  </Folder>
+</Solution>

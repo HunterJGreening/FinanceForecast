@@ -1,0 +1,37 @@
+SHEET: Rules
+state=visible max_row=53 max_col=6 dims=A1:F53
+merged=[]
+freeze=None
+data_validations_count=0
+conditional_formatting_rules=0
+auto_filter=None
+R1: A1='Bank Categorisation Rules' | E1='AP Supplier Currency Rules'
+R2: A2='If the bank description CONTAINS the keyword (not case sensitive), the line ... | E2='Review currencies: change AUD to USD/EUR for foreign invoices.'
+R3: A3="Anything unmatched defaults to 'Other receipts' (money in) or 'Other payment... | E3='AP column E is original invoice currency; FX from Bank R:S.'
+R5: A5='Keyword in description' | B5='Category' | C5='Note' | E5='Supplier (exact AP name)' | F5='Currency'
+R6: A6='HARBOUR' | B6='Customer receipts' | C6='SAMPLE rules – overwrite' | E6='Lenhardt' | F6='EUR'
+R7: A7='BAYSIDE' | B7='Customer receipts' | E7='Global Validity Corporation' | F7='USD'
+R8: A8='PAYROLL' | B8='Payroll' | E8='Motium' | F8='USD'
+R9: A9='SUPERANN' | B9='Super' | E9='Step Global' | F9='USD'
+R10: A10='ATO' | B10='GST/BAS' | E10='Topcon Positioning Systems, Inc USA' | F10='USD'
+R11: A11='LOAN' | B11='Interest' | E11='Pelion, Inc' | F11='USD'
+R12: A12='RENT' | B12='Rent' | E12='Amphenol RF' | F12='USD'
+R13: A13='SALARIES' | B13='Payroll' | C13='Added from Bank Extract narratives' | E13='Global Resources' | F13='USD'
+R14: A14='SUPER SAL' | B14='Super' | C14='Added from Bank Extract narratives' | E14='Waltek Testing Group (Foshan) Co., Ltd' | F14='USD'
+R15: A15='BANKCARD' | B15='AMEX/ANZ VISA' | C15='Added from Bank Extract narratives' | E15='Sinbon Electronics Co. Ltd' | F15='USD'
+R16: A16='TAX OFFICE' | B16='PAYG' | E16='Satel OY' | F16='USD'
+R17: A17='WICET' | B17='Customer receipts' | E17='CSC' | F17='USD'
+R18: A18='MAXIMS' | B18='Vendor Payments' | E18='Komatsu Marketing and Support Indonesia' | F18='USD'
+R19: A19='TEAM GLOBAL' | B19='Sundry Payments' | E19='Trimble Europe B.V' | F19='USD'
+R20: A20='MICROSOFT' | B20='Sundry Payments' | E20='Clarinox Technologies Pty Ltd' | F20='USD'
+R21: A21='APTELLA ' | B21='Sundry Payments' | E21='Komatsu Ltd. ICTS Development Center' | F21='JPY'
+R22: A22='UPS ' | B22='Sundry Payments' | E22='David Lawrence' | F22='USD'
+R23: A23='FUJI SOL' | B23='Sundry Payments' | E23='Komatsu Europe International NV' | F23='USD'
+R24: A24='AQUA TECH' | B24='Sundry Payments'
+R25: A25='ORIX' | B25='Sundry Payments'
+R26: A26='COMM CLEAN' | B26='Sundry Payments'
+R27: A27='F5U5' | B27='Payroll'
+R28: A28='CUSHMAN' | B28='Rent'
+R29: A29='Pelion' | B29='Sundry Payments'
+R30: A30='Microsoft Pty Ltd' | B30='Sundry Payments'
+---FORMULA_COUNT_SAMPLE=0---

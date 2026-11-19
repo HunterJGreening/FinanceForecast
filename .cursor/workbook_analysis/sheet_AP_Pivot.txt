@@ -1,0 +1,53 @@
+SHEET: AP Pivot
+state=visible max_row=213 max_col=17 dims=B1:Q213
+merged=[]
+freeze=None
+data_validations_count=0
+conditional_formatting_rules=0
+auto_filter=None
+R3: B3='Sum of Outstanding AUD' | C3='Column Labels'
+R4: B4='Row Labels' | C4=1 | D4=3 | E4=4 | F4=5 | G4=6 | H4=7 | I4=8 | J4=9 | K4=10 | L4=11 | M4=12 | N4=13 | O4='Beyond' | P4='Grand Total'
+R5: B5='Advantech Australia Pty Ltd' | H5=1557.6 | L5=1339.8 | P5=2897.3999999999996
+R6: B6='Alfagomma' | G6=2526.13 | P6=2526.13
+R7: B7='Auto Electrical Imports Pty Ltd' | D7=14572.089999999998 | N7=973.15 | P7=15545.239999999998
+R8: B8='Beam Communications' | E8=147400 | P8=147400
+R9: B9='Braemac Pty Ltd ' | N9=9518.74 | P9=9518.74
+R10: B10='Cardboard Box Shop ' | D10=4247.85 | P10=4247.85
+R11: B11='Carroll Australasia Pty Ltd' | D11=420.2 | N11=1510.74 | P11=1930.94
+R12: B12='Chez Nous' | F12=1856.73 | P12=1856.73
+R13: B13='Claude Chretien' | I13=4241.77 | P13=4241.77
+R14: B14='Crema Coffee Garage QLD' | I14=307.7 | P14=307.7
+R15: B15='Cushman & Wakefield Agency (QLD) Pty Ltd' | E15=79950.72 | P15=79950.72
+R16: B16='Dell Financial Services Pty Ltd' | D16=6500.35 | P16=6500.35
+R17: B17='DigiKey' | O17=1436.58 | P17=1436.58
+R18: B18='element14 Pty Ltd' | D18=5712.63 | P18=5712.63
+R19: B19='Galvin Engineering Pty Ltd' | D19=1413.28 | P19=1413.28
+R20: B20='Hastings Deering (Australia) Ltd' | D20=5154.05 | P20=5154.05
+R21: B21='Haymans Electrical' | D21=448.64 | P21=448.64
+R22: B22='Intellidesign Pty Ltd' | C22=5929 | D22=6633 | N22=2948 | P22=15510
+R23: B23='InterContinental Sanctuary Cove Resort' | J23=1433.6 | P23=1433.6
+R24: B24='Komatsu Australia Pty Ltd' | C24=2158.27 | N24=3501.3 | O24=542108.75 | P24=547768.32
+R25: B25='Konnect Fastening Systems' | D25=2217.6 | P25=2217.6
+R26: B26='LG Business Systems' | C26=320.1 | L26=320.1 | P26=640.2
+R27: B27='Lodestone Industries' | I27=12097.8 | N27=3283.5 | P27=15381.3
+R28: B28='Mark Healy Indoor Plant Hire' | I28=879.45 | P28=879.45
+R29: B29="Maxim's Travel " | D29=25823.43 | N29=624.7 | P29=26448.13
+R30: B30='Microsoft Pty Ltd' | H30=1005.65 | J30=10.4 | K30=12939.48 | L30=1047.23 | P30=15002.759999999998
+R31: B31='Minespec Solutions Pty Ltd' | D31=49990.57 | P31=49990.57
+R32: B32='Motium' | D32=464196.06 | N32=51600.450000000004 | P32=515796.51
+R33: B33='Nut & Bolt Factory ' | D33=2770 | P33=2770
+R34: B34='Pencraft Office National' | D34=906.8599999999999 | P34=906.8599999999999
+R35: B35='RF Industries Pty Ltd' | D35=1419.55 | P35=1419.55
+R36: B36='Rojone Pty Ltd' | D36=7894.2699999999995 | N36=79276.86 | P36=87171.13
+R37: B37='Sinbon Electronics Co. Ltd' | G37=4650 | H37=16443.75 | P37=21093.75
+R38: B38='SITECH' | D38=124129.5 | P38=124129.5
+R39: B39='Spicers Hidden Vale' | J39=30508 | P39=30508
+R40: B40='Step Global' | D40=6175.62 | I40=18513 | P40=24688.62
+R41: B41='Telstra' | I41=1527.24 | P41=1527.24
+R42: B42='Topcon Positioning Systems, Inc USA' | E42=140588.37 | I42=50193.015 | M42=55261.619999999995 | O42=35967.795 | P42=282010.8
+R43: B43='Trimble Europe B.V' | C43=7.5 | P43=7.5
+R44: B44='Turck Australia Pty Ltd' | D44=19134.399999999998 | F44=1858.56 | N44=1858.56 | P44=22851.52
+R45: B45='Vocus' | D45=1273 | P45=1273
+R46: B46='Wiring Looms Australia' | D46=36081.100000000006 | N46=3215.52 | P46=39296.62
+R47: B47='Grand Total' | C47=8414.87 | D47=787114.05 | E47=367939.08999999997 | F47=3715.29 | G47=7176.13 | H47=19007 | I47=87759.975 | J47=31952 | K47=12939.48 | L47=2707.13 | M47=55261.619999999995 | N47=158311.52 | O47=579513.125 | P47=2121811.2800000003
+---FORMULA_COUNT_SAMPLE=0---

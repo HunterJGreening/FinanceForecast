@@ -1,0 +1,35 @@
+================================================================================
+DYNAMIC FORECAST HUB — RULES (plain text)
+================================================================================
+Last updated: 2026-11-19
+
+Aligned to: 13-week-cashflow-forecast_v2.2_AP_FX.xlsx
+Single forecast model: Expected only (no Conservative/Growth).
+
+
+--------------------------------------------------------------------------------
+1. SETUP
+--------------------------------------------------------------------------------
+R1.1  Week 1 commencing must be a Monday. Weeks W1–W13.
+R1.2  Opening cash, buffer, AR lag (default 7), AP lag (default 45), statement close.
+R1.3  Line items: Customer receipts, Other receipts, Vendor Payments, Sundry,
+      AMEX/ANZ VISA, Payroll, PAYG, Super, Rent, GST/BAS, Payroll Tax, Interest,
+      Loan, Other Payments (+ Ignore bank-only).
+
+
+--------------------------------------------------------------------------------
+2. FORECAST
+--------------------------------------------------------------------------------
+R2.1  Adjusted Forecast A = AR/AP + Manual Adjustments (planned cash + log).
+R2.2  Rolling Forecast B = bank Actuals for closed weeks, else A.
+R2.3  Opening W1 = Setup; later openings = prior closing (not a constant).
+R2.4  Import and AR/AP override changes auto-rebuild the forecast.
+R2.5  Include → in forecast; Exclude → out of forecast but still visible on Review.
+R2.6  Pay → in forecast; Hold → out of forecast but still visible on Review.
+
+
+--------------------------------------------------------------------------------
+3. BANK / VARIANCE
+--------------------------------------------------------------------------------
+R3.1  Bank Extract: CR/DR × FX → AUD; keyword rules; recon vs statement.
+R3.2  Variance: actual vs Locked snapshot else live A; % of forecast net.

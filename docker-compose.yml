@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dfh-postgres
+    environment:
+      POSTGRES_USER: dfh
+      POSTGRES_PASSWORD: dfh_dev_password
+      POSTGRES_DB: dynamic_forecast_hub
+    ports:
+      - "5433:5432"
+    volumes:
+      - dfh_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dfh -d dynamic_forecast_hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  dfh_pgdata:

@@ -1,0 +1,28 @@
+SHEET: Detail1
+state=visible max_row=21 max_col=14 dims=A1:N21
+merged=[]
+freeze=None
+data_validations_count=0
+conditional_formatting_rules=0
+auto_filter=None
+R1: A1='Details for Sum of Outstanding AUD - Supplier: Motium, Week #: 3'
+R3: A3='Supplier' | B3='Bill #' | C3='Bill date' | D3='Due date' | E3='Outstanding (incl. GST)' | F3='Currency' | G3='FX rate to AUD' | H3='Outstanding AUD' | I3='Pay date (override)' | J3='Pay / Hold' | K3='Line item' | L3='Cash date used' | M3='Week #' | N3='In forecast'
+R4: A4='Motium' | B4=112869 | C4='01/10/2026' | D4='30/11/2026' | E4=311.3 | F4='USD' | G4=1.5 | H4=466.95000000000005 | I4=datetime.datetime(2026, 12, 3, 0, 0) | J4='Pay' | K4='Vendor Payments' | L4=datetime.datetime(2026, 12, 3, 0, 0) | M4=3 | N4=466.95000000000005
+R5: A5='Motium' | B5=112870 | C5='06/10/2026' | D5='30/11/2026' | E5=1485 | F5='USD' | G5=1.5 | H5=2227.5 | I5=datetime.datetime(2026, 12, 3, 0, 0) | J5='Pay' | K5='Vendor Payments' | L5=datetime.datetime(2026, 12, 3, 0, 0) | M5=3 | N5=2227.5
+R6: A6='Motium' | B6=112803 | C6='07/10/2026' | D6='30/11/2026' | E6=1958 | F6='USD' | G6=1.5 | H6=2937 | I6=datetime.datetime(2026, 12, 3, 0, 0) | J6='Pay' | K6='Vendor Payments' | L6=datetime.datetime(2026, 12, 3, 0, 0) | M6=3 | N6=2937
+R7: A7='Motium' | B7=112938 | C7='07/10/2026' | D7='30/11/2026' | E7=26433 | F7='USD' | G7=1.5 | H7=39649.5 | I7=datetime.datetime(2026, 12, 3, 0, 0) | J7='Pay' | K7='Vendor Payments' | L7=datetime.datetime(2026, 12, 3, 0, 0) | M7=3 | N7=39649.5
+R8: A8='Motium' | B8=112928 | C8='13/10/2026' | D8='30/11/2026' | E8=87877.9 | F8='USD' | G8=1.5 | H8=131816.84999999998 | I8=datetime.datetime(2026, 12, 3, 0, 0) | J8='Pay' | K8='Vendor Payments' | L8=datetime.datetime(2026, 12, 3, 0, 0) | M8=3 | N8=131816.84999999998
+R9: A9='Motium' | B9=112906 | C9='15/10/2026' | D9='30/11/2026' | E9=1653.79 | F9='USD' | G9=1.5 | H9=2480.685 | I9=datetime.datetime(2026, 12, 3, 0, 0) | J9='Pay' | K9='Vendor Payments' | L9=datetime.datetime(2026, 12, 3, 0, 0) | M9=3 | N9=2480.685
+R10: A10='Motium' | B10=112884 | C10='16/10/2026' | D10='30/11/2026' | E10=1573 | F10='USD' | G10=1.5 | H10=2359.5 | I10=datetime.datetime(2026, 12, 3, 0, 0) | J10='Pay' | K10='Vendor Payments' | L10=datetime.datetime(2026, 12, 3, 0, 0) | M10=3 | N10=2359.5
+R11: A11='Motium' | B11=112886 | C11='16/10/2026' | D11='30/11/2026' | E11=36822.5 | F11='USD' | G11=1.5 | H11=55233.75 | I11=datetime.datetime(2026, 12, 3, 0, 0) | J11='Pay' | K11='Vendor Payments' | L11=datetime.datetime(2026, 12, 3, 0, 0) | M11=3 | N11=55233.75
+R12: A12='Motium' | B12=112908 | C12='21/10/2026' | D12='30/11/2026' | E12=2282.83 | F12='USD' | G12=1.5 | H12=3424.245 | I12=datetime.datetime(2026, 12, 3, 0, 0) | J12='Pay' | K12='Vendor Payments' | L12=datetime.datetime(2026, 12, 3, 0, 0) | M12=3 | N12=3424.245
+R13: A13='Motium' | B13=112909 | C13='22/10/2026' | D13='30/11/2026' | E13=1485 | F13='USD' | G13=1.5 | H13=2227.5 | I13=datetime.datetime(2026, 12, 3, 0, 0) | J13='Pay' | K13='Vendor Payments' | L13=datetime.datetime(2026, 12, 3, 0, 0) | M13=3 | N13=2227.5
+R14: A14='Motium' | B14=112735 | C14='03/09/2026' | D14='31/10/2026' | E14=55000 | F14='USD' | G14=1.5 | H14=82500 | I14=datetime.datetime(2026, 12, 3, 0, 0) | J14='Pay' | K14='Vendor Payments' | L14=datetime.datetime(2026, 12, 3, 0, 0) | M14=3 | N14=82500
+R15: A15='Motium' | B15=112717 | C15='04/09/2026' | D15='31/10/2026' | E15=3201 | F15='USD' | G15=1.5 | H15=4801.5 | I15=datetime.datetime(2026, 12, 3, 0, 0) | J15='Pay' | K15='Vendor Payments' | L15=datetime.datetime(2026, 12, 3, 0, 0) | M15=3 | N15=4801.5
+R16: A16='Motium' | B16=112763 | C16='01/10/2026' | D16='30/10/2026' | E16=198 | F16='USD' | G16=1.5 | H16=297 | I16=datetime.datetime(2026, 12, 3, 0, 0) | J16='Pay' | K16='Vendor Payments' | L16=datetime.datetime(2026, 12, 3, 0, 0) | M16=3 | N16=297
+R17: A17='Motium' | B17=112770 | C17='01/10/2026' | D17='31/10/2026' | E17=979 | F17='USD' | G17=1.5 | H17=1468.5 | I17=datetime.datetime(2026, 12, 3, 0, 0) | J17='Pay' | K17='Vendor Payments' | L17=datetime.datetime(2026, 12, 3, 0, 0) | M17=3 | N17=1468.5
+R18: A18='Motium' | B18=112791 | C18='01/10/2026' | D18='30/10/2026' | E18=32263 | F18='USD' | G18=1.5 | H18=48394.5 | I18=datetime.datetime(2026, 12, 3, 0, 0) | J18='Pay' | K18='Vendor Payments' | L18=datetime.datetime(2026, 12, 3, 0, 0) | M18=3 | N18=48394.5
+R19: A19='Motium' | B19=112792 | C19='01/10/2026' | D19='30/10/2026' | E19=3146 | F19='USD' | G19=1.5 | H19=4719 | I19=datetime.datetime(2026, 12, 3, 0, 0) | J19='Pay' | K19='Vendor Payments' | L19=datetime.datetime(2026, 12, 3, 0, 0) | M19=3 | N19=4719
+R20: A20='Motium' | B20=112833 | C20='01/10/2026' | D20='30/10/2026' | E20=478.72 | F20='USD' | G20=1.5 | H20=718.08 | I20=datetime.datetime(2026, 12, 3, 0, 0) | J20='Pay' | K20='Vendor Payments' | L20=datetime.datetime(2026, 12, 3, 0, 0) | M20=3 | N20=718.08
+R21: A21='Motium' | B21=112885 | C21='01/10/2026' | D21='30/10/2026' | E21=52316 | F21='USD' | G21=1.5 | H21=78474 | I21=datetime.datetime(2026, 12, 3, 0, 0) | J21='Pay' | K21='Vendor Payments' | L21=datetime.datetime(2026, 12, 3, 0, 0) | M21=3 | N21=78474
+---FORMULA_COUNT_SAMPLE=0---

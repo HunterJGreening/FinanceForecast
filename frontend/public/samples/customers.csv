@@ -1,0 +1,57 @@
+customer_id,name,customer_type,region,payment_terms,payer_profile,currency,tax_rate,credit_limit,sites,monthly_saas_base
+CUST-0001,Pilbara Iron Operations,Mine,AU-WA,Net 30,good,AUD,0.10,588634.00,Site A — Main Pit | Site H — Underground Portal | Regional Depot,5562.31
+CUST-0002,Hunter Valley Coal Pty Ltd,Mine,AU-NSW,Net 45,good,AUD,0.10,752920.00,Mobile Install Unit 1 | Site D — Crushing Circuit | Site B — ROM Pad | Site A — Main Pit,7324.13
+CUST-0003,Bowen Basin Resources,Mine,AU-QLD,Net 30,average,AUD,0.10,1390361.00,Site C — Workshop | Site B — ROM Pad,11612.12
+CUST-0004,Goldfields Aggregate Mining,Mine,AU-WA,Net 60,slow,AUD,0.10,963529.00,Fleet HQ | Site F — Tailings Facility,10914.05
+CUST-0005,Olympic Dam Services,Mine,AU-SA,Net 30,good,AUD,0.10,1018720.00,Site F — Tailings Facility | Site H — Underground Portal,11907.56
+CUST-0006,Latrobe Earthmoving Group,Contractor,AU-VIC,Net 30,average,AUD,0.10,102900.00,Fleet HQ,3098.61
+CUST-0007,Central Queensland Contractors,Contractor,AU-QLD,Net 45,slow,AUD,0.10,371008.00,Site F — Tailings Facility,1977.68
+CUST-0008,Kalgoorlie Plant Hire,Contractor,AU-WA,Net 30,good,AUD,0.10,278748.00,Regional Depot | Site F — Tailings Facility,4293.95
+CUST-0009,New England Quarries,Mine,AU-NSW,Net 30,average,AUD,0.10,322101.00,Site B — ROM Pad | Site D — Crushing Circuit | Mobile Install Unit 2,6157.75
+CUST-0010,Tasmanian Mineral Logistics,Contractor,AU-TAS,Net 45,average,AUD,0.10,413640.00,Site H — Underground Portal,4368.63
+CUST-0011,Illawarra Seams Colliery,Mine,AU-NSW,Net 30,good,AUD,0.10,743573.00,Mobile Install Unit 2 | Fleet HQ | Site B — ROM Pad,11246.54
+CUST-0012,Darwin Port Bulk Handling,Contractor,AU-NT,Net 30,average,AUD,0.10,404449.00,Site E — Haul Road North,1810.54
+CUST-0013,Mount Isa Copper Services,Mine,AU-QLD,Net 45,slow,AUD,0.10,801583.00,Mobile Install Unit 1 | Site A — Main Pit | Mobile Install Unit 2,3224.10
+CUST-0014,Perth Heavy Equipment Dealers,Dealer,AU-WA,Net 30,good,AUD,0.10,756479.00,Mobile Install Unit 1 | Site C — Workshop,2042.49
+CUST-0015,Brisbane Mining Supply Co,Dealer,AU-QLD,Net 30,good,AUD,0.10,311560.00,Site F — Tailings Facility,1985.91
+CUST-0016,Sydney Fleet Solutions,Dealer,AU-NSW,Net 45,average,AUD,0.10,703779.00,Site F — Tailings Facility,1419.92
+CUST-0017,Adelaide Earth Tech,Dealer,AU-SA,Net 30,good,AUD,0.10,455444.00,Site F — Tailings Facility | Regional Depot,1801.48
+CUST-0018,Pacific Rim Mining Corp,Mine,US-NV,Net 30,good,USD,0.00,1892700.00,Mobile Install Unit 1,11499.03
+CUST-0019,Arizona Copper Belt LLC,Mine,US-AZ,Net 45,average,USD,0.00,1182673.00,Regional Depot | Site B — ROM Pad | Site A — Main Pit | Site G — Port Stockpile,3778.46
+CUST-0020,Wyoming Powder Basin Ops,Mine,US-WY,Net 30,good,USD,0.00,1903094.00,Site D — Crushing Circuit | Fleet HQ,10199.72
+CUST-0021,Utah Iron Range Partners,Mine,US-UT,Net 60,slow,USD,0.00,657375.00,Site A — Main Pit | Site G — Port Stockpile | Site B — ROM Pad | Site E — Haul Road North,9904.60
+CUST-0022,Montana Open Cut Services,Contractor,US-MT,Net 30,average,USD,0.00,433114.00,Mobile Install Unit 2,3943.90
+CUST-0023,Texas Aggregates Inc,Mine,US-TX,Net 30,good,USD,0.00,703348.00,Fleet HQ,11760.89
+CUST-0024,Appalachian Coal Contractors,Contractor,US-WV,Net 45,slow,USD,0.00,89258.00,Regional Depot,1805.94
+CUST-0025,Nevada Fleet Maintenance LLC,Contractor,US-NV,Net 30,good,USD,0.00,309066.00,Site H — Underground Portal | Site F — Tailings Facility,4220.70
+CUST-0026,Rocky Mountain Dealers Group,Dealer,US-CO,Net 30,good,USD,0.00,795583.00,Site G — Port Stockpile,1677.66
+CUST-0027,Midwest Heavy Iron Sales,Dealer,US-IL,Net 45,average,USD,0.00,179310.00,Site D — Crushing Circuit | Site B — ROM Pad,1750.06
+CUST-0028,Gulf Coast Mining Supply,Dealer,US-LA,Net 30,good,USD,0.00,530589.00,Site H — Underground Portal,2021.94
+CUST-0029,Northwest Excavation Partners,Contractor,US-WA,Net 30,average,USD,0.00,80515.00,Mobile Install Unit 1 | Site H — Underground Portal,3590.90
+CUST-0030,Alaska Resource Logistics,Contractor,US-AK,Net 45,slow,USD,0.00,211894.00,Site G — Port Stockpile,3659.21
+CUST-0031,Fitzroy Coal Alliance,Mine,AU-QLD,Net 30,good,AUD,0.10,1684694.00,Site F — Tailings Facility | Site B — ROM Pad | Site H — Underground Portal | Site E — Haul Road North,3886.85
+CUST-0032,Gunnedah Basin Energy,Mine,AU-NSW,Net 45,average,AUD,0.10,1690447.00,Site D — Crushing Circuit | Site E — Haul Road North,9031.41
+CUST-0033,Esperance Mineral Sands,Mine,AU-WA,Net 30,good,AUD,0.10,589873.00,Mobile Install Unit 2 | Site F — Tailings Facility | Site E — Haul Road North,10713.26
+CUST-0034,Whyalla Steel Materials,Mine,AU-SA,Net 60,slow,AUD,0.10,596557.00,Site B — ROM Pad | Site F — Tailings Facility,4916.36
+CUST-0035,Mackay Port Services,Contractor,AU-QLD,Net 30,average,AUD,0.10,439130.00,Site D — Crushing Circuit | Site H — Underground Portal,4183.55
+CUST-0036,Broken Hill Silver Ops,Mine,AU-NSW,Net 30,good,AUD,0.10,1396837.00,Site G — Port Stockpile | Site H — Underground Portal | Regional Depot | Site C — Workshop,10681.73
+CUST-0037,Cobar Copper Works,Mine,AU-NSW,Net 45,average,AUD,0.10,359884.00,Site H — Underground Portal | Regional Depot | Site F — Tailings Facility,9613.29
+CUST-0038,Newman Haulage Collective,Contractor,AU-WA,Net 30,good,AUD,0.10,409822.00,Regional Depot,3437.80
+CUST-0039,Townsville Bulk Terminal Co,Contractor,AU-QLD,Net 45,average,AUD,0.10,275785.00,Site C — Workshop,3885.59
+CUST-0040,Gladstone Industrial Services,Contractor,AU-QLD,Net 30,good,AUD,0.10,103652.00,Site E — Haul Road North | Site B — ROM Pad,1783.49
+CUST-0041,Phoenix Desert Mining Co,Mine,US-AZ,Net 30,good,USD,0.00,1902336.00,Site B — ROM Pad | Site H — Underground Portal | Site F — Tailings Facility | Mobile Install Unit 2,9264.89
+CUST-0042,Idaho Phosphate Partners,Mine,US-ID,Net 45,average,USD,0.00,424449.00,Site D — Crushing Circuit | Fleet HQ | Site C — Workshop,6100.78
+CUST-0043,North Dakota Energy Dig,Mine,US-ND,Net 30,slow,USD,0.00,594955.00,Site A — Main Pit | Site B — ROM Pad | Site D — Crushing Circuit,5624.92
+CUST-0044,California Quarry Systems,Mine,US-CA,Net 30,good,USD,0.00,918747.00,Site D — Crushing Circuit | Regional Depot,11458.74
+CUST-0045,Oregon Timber & Aggregate,Contractor,US-OR,Net 45,average,USD,0.00,156422.00,Site D — Crushing Circuit,4182.54
+CUST-0046,New Mexico Uranium Services,Mine,US-NM,Net 60,slow,USD,0.00,705285.00,Fleet HQ | Site B — ROM Pad | Site D — Crushing Circuit | Site E — Haul Road North,2915.22
+CUST-0047,Pennsylvania Bituminous Ops,Mine,US-PA,Net 30,average,USD,0.00,1033356.00,Site G — Port Stockpile | Mobile Install Unit 2 | Site C — Workshop,10090.01
+CUST-0048,Kentucky Surface Mining LLC,Mine,US-KY,Net 45,slow,USD,0.00,1698377.00,Site H — Underground Portal | Site D — Crushing Circuit | Fleet HQ,5265.55
+CUST-0049,Ohio Valley Equipment Rentals,Dealer,US-OH,Net 30,good,USD,0.00,617031.00,Site D — Crushing Circuit,1518.67
+CUST-0050,Georgia Industrial Dealers,Dealer,US-GA,Net 30,average,USD,0.00,588174.00,Regional Depot,2051.10
+CUST-0051,Western Australia Goldfields JV,Mine,AU-WA,Net 30,good,AUD,0.10,1186097.00,Site B — ROM Pad | Site E — Haul Road North | Mobile Install Unit 2,7136.37
+CUST-0052,Surat Basin Gas Field Ops,Mine,AU-QLD,Net 45,average,AUD,0.10,1698085.00,Site D — Crushing Circuit | Mobile Install Unit 2 | Site F — Tailings Facility,2031.84
+CUST-0053,Riverina Earthmovers,Contractor,AU-NSW,Net 30,good,AUD,0.10,301796.00,Site B — ROM Pad,3161.26
+CUST-0054,Top End Mining Support,Contractor,AU-NT,Net 45,average,AUD,0.10,262201.00,Regional Depot,3248.19
+CUST-0055,OEM Alliance — Pacific,OEM,AU-WA,Net 30,good,AUD,0.10,2689471.00,Site F — Tailings Facility,15982.91
+CUST-0056,OEM Alliance — Americas,OEM,US-IL,Net 45,good,USD,0.00,1990884.00,Site C — Workshop,19469.63

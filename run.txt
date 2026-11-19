@@ -1,0 +1,20 @@
+Run (3 terminals)
+
+1. Database
+cd c:\Users\hunte\Desktop\project_Save-time
+docker compose up -d
+
+2. Backend API
+cd c:\Users\hunte\Desktop\project_Save-time\backend
+dotnet run --project src/DynamicForecastHub.Api
+→ http://localhost:5289
+
+   Swagger (API docs / try endpoints)
+   With the API running, open in a browser:
+   → http://localhost:5289/swagger
+
+3. Frontend
+cd c:\Users\hunte\Desktop\project_Save-time\frontend
+npm install
+npm run dev
+→ http://localhost:43127
