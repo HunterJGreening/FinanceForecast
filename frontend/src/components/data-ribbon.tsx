@@ -39,6 +39,13 @@ export function DataRibbon() {
           <span className="mr-1 text-[10px] uppercase tracking-wide text-muted">Data</span>
           <button
             type="button"
+            className={chip}
+            onClick={() => router.push("/setup")}
+          >
+            Setup
+          </button>
+          <button
+            type="button"
             disabled={busy}
             className={chip}
             onClick={() =>

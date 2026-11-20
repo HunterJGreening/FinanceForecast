@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FieldMappingPanel } from "@/components/field-mapping-panel";
+import { applyMappingSource, FieldMappingPanel } from "@/components/field-mapping-panel";
 import { SqlResultsGrid } from "@/components/sql-results-grid";
 import { Button } from "@/components/ui/button";
 import type { ExcelPreviewResult, FieldMappingDto } from "@/lib/api";
@@ -30,6 +30,13 @@ export function ExcelMappingEditor({
     setHeaderRow(preview.headerRow);
   }, [preview.selectedSheet, preview.headerRow]);
 
+  useEffect(() => {
+    if (!activeField && mappings.length) {
+      const firstMissing = mappings.find((m) => m.required && !m.mapped);
+      setActiveField(firstMissing?.targetField ?? mappings[0]?.targetField ?? null);
+    }
+  }, [mappings, activeField]);
+
   const mappedHeaders = useMemo(() => {
     const set = new Set<string>();
     for (const m of mappings) {
@@ -50,10 +57,17 @@ export function ExcelMappingEditor({
     return grid.slice(1);
   }, [preview.sampleRows, preview.gridRows]);
 
+  const sampleRow = preview.sampleRows?.[0] ?? null;
+
   function applySheetHeader(nextSheet: string, nextHeader: number) {
     setSheetName(nextSheet);
     setHeaderRow(nextHeader);
     onSheetOrHeaderChange(nextSheet, nextHeader);
+  }
+
+  function setSource(targetField: string, sourceColumn: string | null) {
+    setActiveField(targetField);
+    onMappingsChange(applyMappingSource(mappings, targetField, sourceColumn, sampleRow));
   }
 
   return (
@@ -106,6 +120,10 @@ export function ExcelMappingEditor({
         rows={resultRows}
         mappedHeaders={mappedHeaders}
         activeHeader={activeHeader}
+        onHeaderClick={(header) => {
+          if (!activeField) return;
+          setSource(activeField, header);
+        }}
         emptyHint="No data rows under this header. Try another sheet or header row."
       />
 
@@ -119,34 +137,17 @@ export function ExcelMappingEditor({
 
       <FieldMappingPanel
         title="Excel columns → cashflow"
-        description="Pick which sheet header feeds each cashflow field. Mapped columns tint in the results grid."
+        description={
+          activeField
+            ? `Selected: ${activeField}. Click a blue-tinted column header above, or pick from the dropdown.`
+            : "Pick a cashflow field, then click a column header (or use the dropdown)."
+        }
         mappings={mappings}
         headers={preview.headers}
         editable
-        onSourceChange={(targetField, sourceColumn) => {
-          setActiveField(targetField);
-          const sampleRow = preview.sampleRows?.[0];
-          const sample =
-            sourceColumn && sampleRow
-              ? sampleRow[sourceColumn] ??
-                Object.entries(sampleRow).find(
-                  ([k]) => k.localeCompare(sourceColumn, undefined, { sensitivity: "accent" }) === 0,
-                )?.[1] ??
-                null
-              : null;
-          onMappingsChange(
-            mappings.map((m) =>
-              m.targetField === targetField
-                ? {
-                    ...m,
-                    sourceColumn: sourceColumn || null,
-                    sample: sample && String(sample).trim() ? String(sample) : null,
-                    mapped: Boolean(sourceColumn),
-                  }
-                : m,
-            ),
-          );
-        }}
+        activeField={activeField}
+        onActiveFieldChange={setActiveField}
+        onSourceChange={setSource}
         emptyHint="Preview a workbook to map columns."
       />
     </div>

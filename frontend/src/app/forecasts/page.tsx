@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, GripVertical, Pencil, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   api,
   CASHFLOW_LINE_KEYS,
   CASHFLOW_LINE_LABELS,
+  CashflowCellFormulaDto,
   CashflowContributorDto,
   CashflowLayer,
   CashflowRowDto,
@@ -168,17 +169,38 @@ const layers: {
 }[] = [
   {
     id: "adjusted",
-    label: "Adjusted Forecast A",
-    formula: "AR/AP + typed week amounts — live forecast, ignores bank actuals",
+    label: "Combined forecast (Excel C = A+B)",
+    formula: "Base AR/AP + Manual (B) — live forecast, ignores bank actuals",
   },
   {
     id: "rolling",
-    label: "Rolling Forecast B",
-    formula: "View only · Actuals if week closed, else Adjusted A — edit on A",
+    label: "Rolling forecast (Excel D)",
+    formula: "View only · Actuals if week closed, else Combined (C) — edit on Combined",
     href: "/actuals",
     hrefLabel: "Actuals",
   },
 ];
+
+function cellFormulaTitle(formula: CashflowCellFormulaDto | null | undefined, displayAmount: string) {
+  if (!formula?.formula) return displayAmount;
+  const parts = formula.inputs
+    .map((inp) => `${inp.label} ${formatAud(inp.amount)}`)
+    .join(" · ");
+  return parts ? `${formula.formula} · ${parts}` : formula.formula;
+}
+
+function isFormulaKind(kind: CashflowRowDto["kind"]) {
+  return (
+    kind === "Opening" ||
+    kind === "InflowTotal" ||
+    kind === "OutflowTotal" ||
+    kind === "Net" ||
+    kind === "Closing" ||
+    kind === "Headroom" ||
+    kind === "Inflow" ||
+    kind === "Outflow"
+  );
+}
 
 export default function ForecastsPage() {
   const [prefs, setPrefs] = useState<CashflowPrefs>(defaultCashflowPrefs);
@@ -488,6 +510,21 @@ export default function ForecastsPage() {
       .sort((a, b) => a.partyName.localeCompare(b.partyName));
   }, [drillContributors]);
 
+  const drillFormula = useMemo(() => {
+    if (!drill) return null as CashflowCellFormulaDto | null;
+    const row = sheets[drill.layer]?.rows.find((r) => r.categoryKey === drill.categoryKey);
+    return row?.weekFormulas?.[drill.week - 1] ?? null;
+  }, [drill, sheets]);
+
+  const drillCellTotal = useMemo(() => {
+    if (!drill) return 0;
+    if (drillContributors.length > 0) {
+      return drillContributors.reduce((s, c) => s + c.amount, 0);
+    }
+    const row = sheets[drill.layer]?.rows.find((r) => r.categoryKey === drill.categoryKey);
+    return row?.weekAmounts[drill.week - 1] ?? 0;
+  }, [drill, drillContributors, sheets]);
+
   const drillCategoryWeekAmounts = useMemo(() => {
     if (!drill) return Array.from({ length: 13 }, () => 0);
     const row = sheets[drill.layer]?.rows.find((r) => r.categoryKey === drill.categoryKey);
@@ -660,7 +697,7 @@ export default function ForecastsPage() {
           ...p,
           visibleLayers: { ...p.visibleLayers, adjusted: true },
         }));
-        setUpdateMessage("Edit table — drag invoices or click typed cells on Adjusted Forecast A.");
+        setUpdateMessage("Edit table — drag invoices or click typed cells on Combined forecast.");
       }
       return next;
     });
@@ -853,6 +890,32 @@ export default function ForecastsPage() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not add manual row");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeNamedManual(lineItemKey: string, name: string) {
+    const label = name.trim();
+    if (!label) return;
+    if (
+      !window.confirm(
+        `Remove “${label}” from this cashflow? Week amounts on this named row will be cleared.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.removeNamedManualLine(lineItemKey, label);
+      setPlanEdit(null);
+      setUpdateMessage(`Removed manual row “${label}”.`);
+      notifyForecastRun();
+      setLoading(true);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not remove manual row");
     } finally {
       setBusy(false);
     }
@@ -1273,7 +1336,7 @@ export default function ForecastsPage() {
       <div className="[&>div]:mb-2">
         <PageHeader
           title="13-week cashflow"
-          description="Edit table unlocks Adjusted Forecast A · Pull file loads source data · Push data writes back to the original file"
+          description="Combined (Excel C = A+B) + Rolling (Excel D) · Hover or click a cell for its formula · Pull/Push file"
           actions={
             <>
               <Button
@@ -1282,8 +1345,8 @@ export default function ForecastsPage() {
                 variant={tableEditing ? "secondary" : "primary"}
                 title={
                   tableEditing
-                    ? "Finish editing Adjusted Forecast A"
-                    : "Edit Adjusted Forecast A — drag invoices, type planned amounts"
+                    ? "Finish editing Combined forecast"
+                    : "Edit Combined forecast — drag invoices, type planned amounts"
                 }
                 className={
                   tableEditing
@@ -1620,16 +1683,36 @@ export default function ForecastsPage() {
                             ? "—"
                             : formatAud(amt);
 
+                        const weekFormula = row.weekFormulas?.[i] ?? null;
+                        const formulaTitle = cellFormulaTitle(
+                          weekFormula,
+                          amt === 0 ? "Click to see formula" : formatAud(amt),
+                        );
+                        const canOpenDrill = isFormulaKind(row.kind);
+
+                        const openDrill = () => {
+                          setDrillInspectId(null);
+                          setGroupByCompany(true);
+                          setDrill({
+                            layer: layerMeta.id,
+                            categoryKey: row.categoryKey,
+                            label: row.label,
+                            week,
+                          });
+                        };
+
                         // Expanded: hide parent totals so each column has one figure (on company rows).
+                        // Still clickable to open the week breakdown (sum + customers).
                         if (expanded) {
                           return (
-                            <div
+                            <button
                               key={`${layerMeta.id}-${row.categoryKey}-${week}`}
+                              type="button"
                               data-cashflow-drop={
                                 !isPlanned && editable ? `${row.categoryKey}:${week}` : undefined
                               }
                               className={cn(
-                                "border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center text-muted",
+                                "w-full border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center text-muted transition hover:bg-accent-soft/40 hover:text-accent",
                                 isDrop && "bg-accent/20",
                               )}
                               onDragOver={
@@ -1650,19 +1733,22 @@ export default function ForecastsPage() {
                                   ? (e) => onCellDrop(row.categoryKey, week, e)
                                   : undefined
                               }
+                              onClick={openDrill}
                               title={
-                                amt === 0
-                                  ? undefined
-                                  : `${formatAud(amt)} total · shown on company rows below`
+                                weekFormula?.formula
+                                  ? `${formulaTitle} · click for detail`
+                                  : amt === 0
+                                    ? "Click to open this week"
+                                    : `${formatAud(amt)} · click to see customers`
                               }
                             >
                               —
-                            </div>
+                            </button>
                           );
                         }
 
                         if (!editable) {
-                          // Rolling B Basis row: labels only (Actual / Forecast), not $0/$1.
+                          // Rolling (Excel D) Basis row: labels only (Actual / Forecast), not $0/$1.
                           if (row.kind === "Basis") {
                             // Prefer closed-week flags; if none closed yet, W1 = Actual.
                             const label =
@@ -1686,6 +1772,39 @@ export default function ForecastsPage() {
                               </div>
                             );
                           }
+                          // View mode / Rolling: click figures to open Excel-style formula + breakdown.
+                          if (canOpenDrill) {
+                            return (
+                              <button
+                                key={`${layerMeta.id}-${row.categoryKey}-${week}`}
+                                type="button"
+                                onClick={openDrill}
+                                className={cn(
+                                  "w-full border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center tabular-nums text-muted/90 transition hover:bg-accent-soft/50 hover:text-foreground",
+                                  amt === 0 && row.isPlaceholder && "text-muted",
+                                  amt !== 0 && "font-medium text-foreground",
+                                  dropWeek === week && "bg-accent/20",
+                                  (row.kind === "Opening" ||
+                                    row.kind === "Closing" ||
+                                    row.kind === "Headroom" ||
+                                    row.kind === "InflowTotal" ||
+                                    row.kind === "OutflowTotal" ||
+                                    row.kind === "Net") &&
+                                    "font-semibold text-foreground",
+                                  row.kind === "Closing" &&
+                                    amt < 0 &&
+                                    "bg-[rgba(155,59,53,0.1)] font-semibold text-danger",
+                                )}
+                                title={
+                                  row.kind === "Closing" && amt < 0
+                                    ? `${formulaTitle} · negative`
+                                    : `${formulaTitle} · click for formula`
+                                }
+                              >
+                                {display}
+                              </button>
+                            );
+                          }
                           return (
                             <div
                               key={`${layerMeta.id}-${row.categoryKey}-${week}`}
@@ -1693,24 +1812,8 @@ export default function ForecastsPage() {
                                 "border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center tabular-nums text-muted/90",
                                 amt === 0 && row.isPlaceholder && "text-muted",
                                 dropWeek === week && "bg-accent/20",
-                                (row.kind === "Opening" ||
-                                  row.kind === "Closing" ||
-                                  row.kind === "Headroom" ||
-                                  row.kind === "InflowTotal" ||
-                                  row.kind === "OutflowTotal" ||
-                                  row.kind === "Net") &&
-                                  "font-semibold text-foreground",
-                                row.kind === "Closing" &&
-                                  amt < 0 &&
-                                  "bg-[rgba(155,59,53,0.1)] font-semibold text-danger",
                               )}
-                              title={
-                                row.kind === "Closing" && amt < 0
-                                  ? `Closing cash ${formatAud(amt)} · negative`
-                                  : amt === 0
-                                    ? undefined
-                                    : formatAud(amt)
-                              }
+                              title={amt === 0 ? undefined : formulaTitle}
                             >
                               {display}
                             </div>
@@ -1769,14 +1872,14 @@ export default function ForecastsPage() {
                                 isPlanned
                                   ? amt === 0
                                     ? "Click to enter a planned amount"
-                                    : `${formatAud(amt)} · click to edit planned amount`
+                                    : `${formulaTitle} · click to edit planned amount`
                                   : actualsLocked
-                                    ? `${formatAud(amt)} · closed week (actuals) · click for detail`
+                                    ? `${formulaTitle} · closed week (actuals) · click for detail`
                                     : canDrag
-                                      ? `${formatAud(amt)} · press and drag to another week · click for invoices`
+                                      ? `${formulaTitle} · press and drag to another week · click for invoices`
                                       : amt === 0
-                                        ? "Drop payments here"
-                                        : `${formatAud(amt)} · click for invoices`
+                                        ? `${formulaTitle} · drop payments here`
+                                        : `${formulaTitle} · click for invoices`
                               }
                               className={cn(
                                 "relative block w-full truncate rounded-sm border py-1 text-center tabular-nums transition select-none",
@@ -1851,7 +1954,7 @@ export default function ForecastsPage() {
                       >
                         <div
                           className={cn(
-                            "sticky left-0 z-[1] truncate border-r border-[rgba(24,40,91,0.16)] py-1 pl-7 pr-2 leading-tight text-muted",
+                            "sticky left-0 z-[1] flex items-center gap-0.5 border-r border-[rgba(24,40,91,0.16)] py-1 pl-7 pr-1 leading-tight text-muted",
                             party.isManual
                               ? "bg-[rgba(199,166,94,0.14)]"
                               : "bg-[rgba(199,166,94,0.08)]",
@@ -1862,7 +1965,7 @@ export default function ForecastsPage() {
                               : party.partyName
                           }
                         >
-                          <span className="truncate font-medium text-foreground">
+                          <span className="min-w-0 flex-1 truncate font-medium text-foreground">
                             {party.isManual ? (
                               <span className="inline-flex items-center gap-1">
                                 {editingThisLayer ? (
@@ -1877,6 +1980,21 @@ export default function ForecastsPage() {
                               party.partyName
                             )}
                           </span>
+                          {party.isManual && editingThisLayer ? (
+                            <button
+                              type="button"
+                              className="shrink-0 rounded-sm p-0.5 text-muted hover:bg-surface-2 hover:text-danger disabled:opacity-50"
+                              title={`Remove “${party.partyName}”`}
+                              aria-label={`Remove “${party.partyName}”`}
+                              disabled={busy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void removeNamedManual(row.categoryKey, party.partyName);
+                              }}
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden />
+                            </button>
+                          ) : null}
                         </div>
                         {party.weekAmounts.map((amt, i) => {
                           const week = i + 1;
@@ -2161,7 +2279,7 @@ export default function ForecastsPage() {
               ) : (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="font-semibold text-foreground">View only</span>
-                  Edit on Adjusted Forecast A
+                  Edit on Combined (Excel C)
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5">
@@ -2189,8 +2307,11 @@ export default function ForecastsPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-start justify-between gap-2">
-              <div>
-                <p className="font-medium">
+              <div className="min-w-0">
+                <p className="text-2xl font-semibold tabular-nums tracking-tight">
+                  {formatAud(drillCellTotal)}
+                </p>
+                <p className="mt-0.5 font-medium">
                   {drill.label}
                   {drill.partyName ? (
                     <span className="font-normal text-muted"> · {drill.partyName}</span>
@@ -2198,9 +2319,15 @@ export default function ForecastsPage() {
                 </p>
                 <p className="text-sm text-muted">
                   Week {drill.week}
+                  {drillCompanyGroups.length > 0
+                    ? ` · ${drillCompanyGroups.length} compan${drillCompanyGroups.length === 1 ? "y" : "ies"}`
+                    : ""}
+                  {drillContributors.length > 0
+                    ? ` · ${drillContributors.length} invoice${drillContributors.length === 1 ? "" : "s"}`
+                    : ""}
                   {tableEditing && drill.layer === "adjusted"
-                    ? " · Select companies → click a week · click invoice for details"
-                    : " · Click an invoice for dates & IDs"}
+                    ? " · Select companies → click a week"
+                    : ""}
                 </p>
               </div>
               <Button
@@ -2214,45 +2341,85 @@ export default function ForecastsPage() {
               </Button>
             </div>
 
-            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-[var(--accent)]"
-                  checked={groupByCompany}
-                  onChange={(e) => setGroupByCompany(e.target.checked)}
-                />
-                Group by company
-              </label>
-              {tableEditing && drill.layer === "adjusted" ? (
-                <>
-                  <label
-                    className={cn(
-                      "inline-flex items-center gap-2 text-sm",
-                      drillContributors.length === 0 || busy
-                        ? "cursor-not-allowed opacity-50"
-                        : "cursor-pointer",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 accent-[var(--accent)]"
-                      checked={allDrillSelected}
-                      disabled={drillContributors.length === 0 || busy}
-                      onChange={toggleSelectAllInCell}
-                    />
-                    Select all
-                  </label>
-                  {selectedLineIds.size > 0 ? (
-                    <Button variant="ghost" onClick={clearSelection}>
-                      Clear ({selectedLineIds.size})
-                    </Button>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
+            {drillFormula?.formula ? (
+              <div className="mb-3 rounded-md border border-border bg-surface px-3 py-2">
+                <p className="font-mono text-sm font-medium text-accent">{drillFormula.formula}</p>
+                {drillFormula.inputs.length > 0 ? (
+                  <ul className="mt-2 divide-y divide-border/50 text-sm">
+                    {drillFormula.inputs.map((inp, idx) => (
+                      <li
+                        key={`${inp.role}-${inp.label}-${idx}`}
+                        className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                      >
+                        <span className="min-w-0 truncate text-muted">
+                          <span className="mr-1.5 text-[10px] uppercase tracking-wide text-muted/70">
+                            {inp.role}
+                          </span>
+                          {inp.label}
+                        </span>
+                        <span className="shrink-0 tabular-nums font-medium">
+                          {formatAud(inp.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
 
-            {tableEditing && drill.layer === "adjusted" ? (
+            {drillCompanyGroups.length > 1 && !drill.partyName ? (
+              <ul className="mb-3 divide-y divide-border/60 rounded-md border border-border bg-surface text-sm">
+                {drillCompanyGroups.map((g) => (
+                  <li
+                    key={`sum-${g.partyName}`}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5"
+                  >
+                    <span className="min-w-0 truncate">{g.partyName}</span>
+                    <span className="shrink-0 tabular-nums font-medium">{formatAud(g.total)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {drillContributors.length > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[var(--accent)]"
+                    checked={groupByCompany}
+                    onChange={(e) => setGroupByCompany(e.target.checked)}
+                  />
+                  Group by company
+                </label>
+                {tableEditing && drill.layer === "adjusted" ? (
+                  <>
+                    <label
+                      className={cn(
+                        "inline-flex items-center gap-2 text-sm",
+                        busy ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[var(--accent)]"
+                        checked={allDrillSelected}
+                        disabled={busy}
+                        onChange={toggleSelectAllInCell}
+                      />
+                      Select all
+                    </label>
+                    {selectedLineIds.size > 0 ? (
+                      <Button variant="ghost" onClick={clearSelection}>
+                        Clear ({selectedLineIds.size})
+                      </Button>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+
+            {tableEditing && drill.layer === "adjusted" && drillContributors.length > 0 ? (
               <>
                 <div className="mb-1 flex items-baseline justify-between gap-2">
                   <p className="text-[10px] uppercase tracking-wide text-muted">Move to week</p>
@@ -2323,7 +2490,9 @@ export default function ForecastsPage() {
 
             {drillContributors.length === 0 ? (
               <p className="text-sm text-muted">
-                No invoice lines in this cell. Drop targets above still work from the grid.
+                {drillFormula?.formula
+                  ? "Calculated cell — figures above are the Excel-style inputs for this week."
+                  : "No invoice lines in this cell. Drop targets above still work from the grid."}
               </p>
             ) : groupByCompany ? (
               <div className="space-y-3">
@@ -2636,7 +2805,7 @@ export default function ForecastsPage() {
               {planEdit.manualName ? "Manual payment" : "Adjust"} · {planEdit.label}
             </p>
             <p className="mb-3 text-sm text-muted">
-              Week {planEdit.week} · typed amount on Adjusted Forecast
+              Week {planEdit.week} · typed amount on Combined forecast
             </p>
             <label className="mb-2 block text-xs text-muted">
               Amount (AUD)
@@ -2658,13 +2827,28 @@ export default function ForecastsPage() {
               <span>Apply this amount to every week (W1–W13)</span>
             </label>
             <p className="mb-3 text-xs text-muted">Set amount to 0 to clear.</p>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setPlanEdit(null)}>
-                Cancel
-              </Button>
-              <Button disabled={busy} onClick={() => void submitPlan()}>
-                Save
-              </Button>
+            <div className="flex items-center justify-between gap-2">
+              {planEdit.manualName ? (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void removeNamedManual(planEdit.categoryKey, planEdit.manualName!)
+                  }
+                >
+                  Remove row
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => setPlanEdit(null)}>
+                  Cancel
+                </Button>
+                <Button disabled={busy} onClick={() => void submitPlan()}>
+                  Save
+                </Button>
+              </div>
             </div>
           </div>
         </Modal>

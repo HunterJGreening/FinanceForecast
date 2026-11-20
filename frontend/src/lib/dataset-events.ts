@@ -5,7 +5,7 @@ import { useEffect } from "react";
 /** Fired when CSV/BC/Excel dataset is removed so every screen can wipe local state. */
 export const DATASET_CLEARED_EVENT = "dfh:dataset-cleared";
 
-/** Fired after Cashflow → Run schedule so Actuals / Variance / etc. can refetch. */
+/** Fired after data ribbon → Run forecast so Actuals / Variance / Cashflow / etc. can refetch. */
 export const FORECAST_RUN_EVENT = "dfh:forecast-run";
 
 export function notifyDatasetCleared() {

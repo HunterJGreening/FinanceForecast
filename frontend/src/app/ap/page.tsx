@@ -53,6 +53,21 @@ export default function ApPage() {
   const [lineage, setLineage] = useState<{ type: string; id: string } | null>(null);
   const [groupMode, setGroupMode] = useState<GroupMode>("supplier");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState({
+    payDate: "",
+    payStatus: "Pay",
+    lineItemKey: "vendor_payments",
+  });
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+
+  function draftFromItem(item: ApOpenItem) {
+    return {
+      payDate: toDateInput(item.payDate),
+      payStatus: item.payStatus || "Pay",
+      lineItemKey: item.lineItemKey || "vendor_payments",
+    };
+  }
 
   function clearInvoiceFocusFromUrl() {
     if (!focusInvoice) return;
@@ -61,6 +76,7 @@ export default function ApPage() {
 
   function clearSelection() {
     setSelected(null);
+    setUpdateMessage(null);
     clearInvoiceFocusFromUrl();
   }
 
@@ -70,6 +86,7 @@ export default function ApPage() {
       return;
     }
     setSelected(item);
+    setUpdateMessage(null);
     if (
       focusInvoice &&
       item.invoiceNumber.toLowerCase() !== focusInvoice.toLowerCase()
@@ -88,12 +105,19 @@ export default function ApPage() {
           : null;
         setSelected((prev) => {
           if (focused) return focused;
-          if (prev && data.some((x) => x.id === prev.id)) return prev;
+          if (prev && data.some((x) => x.id === prev.id)) {
+            return data.find((x) => x.id === prev.id) ?? prev;
+          }
           return focusInvoice ? null : (data[0] ?? null);
         });
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+
+  useEffect(() => {
+    if (!selected) return;
+    setDraft(draftFromItem(selected));
+  }, [selected?.id, selected?.payDate, selected?.payStatus, selected?.lineItemKey]);
 
   useEffect(() => {
     load();
@@ -103,17 +127,45 @@ export default function ApPage() {
   useOnDatasetCleared(() => {
     setItems([]);
     setSelected(null);
+    setUpdateMessage(null);
     setLineage(null);
     setError(null);
     load();
   });
 
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => {
+      const lineLabel =
+        CASHFLOW_LINE_LABELS[item.lineItemKey as keyof typeof CASHFLOW_LINE_LABELS] ??
+        item.lineItemKey;
+      const haystack = [
+        item.invoiceNumber,
+        item.vendorName,
+        item.vendorExternalId,
+        item.country,
+        countryLabel(item.country),
+        item.currency,
+        item.lineItemKey,
+        lineLabel,
+        item.payStatus,
+        item.weekNumber != null ? `w${item.weekNumber}` : "",
+        item.weekNumber != null ? String(item.weekNumber) : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [items, search]);
+
   const groups = useMemo(() => {
     if (groupMode === "none") {
-      return [{ key: "all", label: "All bills", items }];
+      return [{ key: "all", label: "All bills", items: filteredItems }];
     }
     const map = new Map<string, { key: string; label: string; items: ApOpenItem[] }>();
-    for (const item of items) {
+    for (const item of filteredItems) {
       let key: string;
       let label: string;
       if (groupMode === "supplier") {
@@ -135,7 +187,7 @@ export default function ApPage() {
       map.set(key, g);
     }
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [items, groupMode]);
+  }, [filteredItems, groupMode]);
 
   const focusKey = focusInvoice.toLowerCase();
 
@@ -164,21 +216,39 @@ export default function ApPage() {
     return () => window.clearTimeout(id);
   }, [focusKey, items, groups]);
 
-  async function saveOverride(patch: {
-    payDate?: string | null;
-    payStatus?: string;
-    lineItemKey?: string;
-  }) {
+  const draftDirty =
+    !!selected &&
+    (draft.payDate !== toDateInput(selected.payDate) ||
+      draft.payStatus !== (selected.payStatus || "Pay") ||
+      draft.lineItemKey !== (selected.lineItemKey || "vendor_payments"));
+
+  async function updateOverride() {
     if (!selected) return;
     setBusy(true);
     setError(null);
+    setUpdateMessage(null);
     try {
       await api.upsertApOverride({
         invoiceNumber: selected.invoiceNumber,
-        ...patch,
+        payDate: draft.payDate || null,
+        payStatus: draft.payStatus,
+        lineItemKey: draft.lineItemKey,
       });
       notifyForecastRun();
-      await load();
+      const data = await api.listAp();
+      setItems(data);
+      const refreshed =
+        data.find((x) => x.id === selected.id) ??
+        data.find(
+          (x) => x.invoiceNumber.toLowerCase() === selected.invoiceNumber.toLowerCase(),
+        ) ??
+        null;
+      setSelected(refreshed);
+      const weekLabel =
+        refreshed?.weekNumber != null ? `W${refreshed.weekNumber}` : "Beyond W13";
+      setUpdateMessage(
+        `Override saved — cash ${formatDate(refreshed?.cashDate)} · ${weekLabel} · forecast rebuilt.`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Override failed");
     } finally {
@@ -201,7 +271,7 @@ export default function ApPage() {
     <div>
       <PageHeader
         title="AP Review"
-        description="Pay/Hold and pay-date overrides rebuild the forecast immediately. Hold rows stay visible."
+        description="Edit pay date / Pay-Hold / line item, then click Update override. Hold rows stay visible."
         actions={
           <Link
             href="/pivot?side=ap"
@@ -232,7 +302,22 @@ export default function ApPage() {
         <div className="grid gap-4 lg:grid-cols-[1.4fr_0.85fr]">
           <Panel className="overflow-hidden p-0">
             <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2 text-sm">
-              <span className="text-muted">Group by</span>
+              <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+                <span className="sr-only">Search AP table</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search supplier, bill, country…"
+                  className="w-full rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-sm outline-none placeholder:text-muted focus:border-accent"
+                />
+              </label>
+              {search.trim() ? (
+                <span className="text-xs text-muted">
+                  {filteredItems.length} of {items.length}
+                </span>
+              ) : null}
+              <span className="text-muted sm:ml-1">Group by</span>
               {(
                 [
                   ["none", "None"],
@@ -436,18 +521,18 @@ export default function ApPage() {
                     <input
                       type="date"
                       className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5"
-                      value={toDateInput(selected.payDate)}
+                      value={draft.payDate}
                       disabled={busy}
-                      onChange={(e) => void saveOverride({ payDate: e.target.value || null })}
+                      onChange={(e) => setDraft((d) => ({ ...d, payDate: e.target.value }))}
                     />
                   </label>
                   <label className="block">
                     <span className="text-muted">Pay / Hold</span>
                     <select
                       className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5"
-                      value={selected.payStatus || "Pay"}
+                      value={draft.payStatus}
                       disabled={busy}
-                      onChange={(e) => void saveOverride({ payStatus: e.target.value })}
+                      onChange={(e) => setDraft((d) => ({ ...d, payStatus: e.target.value }))}
                     >
                       <option value="Pay">Pay</option>
                       <option value="Hold">Hold</option>
@@ -457,9 +542,9 @@ export default function ApPage() {
                     <span className="text-muted">Line item</span>
                     <select
                       className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5"
-                      value={selected.lineItemKey || "vendor_payments"}
+                      value={draft.lineItemKey}
                       disabled={busy}
-                      onChange={(e) => void saveOverride({ lineItemKey: e.target.value })}
+                      onChange={(e) => setDraft((d) => ({ ...d, lineItemKey: e.target.value }))}
                     >
                       {PAYMENT_KEYS.map((k) => (
                         <option key={k} value={k}>
@@ -485,7 +570,22 @@ export default function ApPage() {
                     </div>
                   </dl>
                 </div>
-                <div className="mt-5">
+                {updateMessage ? (
+                  <p className="mt-3 text-sm text-emerald-700">{updateMessage}</p>
+                ) : null}
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                  <Button disabled={busy || !draftDirty} onClick={() => void updateOverride()}>
+                    Update override
+                  </Button>
+                  {draftDirty ? (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setDraft(draftFromItem(selected))}
+                    >
+                      Reset
+                    </Button>
+                  ) : null}
                   <Button
                     variant="ghost"
                     onClick={() => setLineage({ type: selected.sourceType, id: selected.sourceId })}

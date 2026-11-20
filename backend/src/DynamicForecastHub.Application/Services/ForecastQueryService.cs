@@ -62,7 +62,7 @@ public sealed class ForecastQueryService(
             line.PeriodEnd = setup.WeekCommencing(week).AddDays(6);
             line.Explanation = $"{line.Explanation} · moved W{previousWeek}→W{week}";
 
-            // Persist week moves as AR/AP overrides so Run schedule does not snap invoices back.
+            // Persist week moves as AR/AP overrides so Run forecast does not snap invoices back.
             await PersistWeekMoveAsOverrideAsync(line, week, setup, actor, request.Reason, cancellationToken);
         }
 
@@ -297,14 +297,27 @@ public sealed class ForecastQueryService(
             _ => Add3(arAp, recurring, adj)
         };
 
+        // Keep Base (A) and Manual (B) separate so Combined (C) and Rolling (D) can show Excel formulas.
+        var baseByKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
+        var manualByKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
+        var combinedByKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
+        var actualsByKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
         var byKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var key in categories.ForecastKeys)
         {
+            var arAp = ArAp(key);
+            var rec = Rec(key);
             var adj = await manualAdjustments.SumActiveByLineAsync(key, cancellationToken);
-            byKey[key] = Pick(ArAp(key), Rec(key), adj);
+            var manual = Add(rec, adj);
+            var combined = Add(arAp, manual);
+            baseByKey[key] = arAp;
+            manualByKey[key] = manual;
+            combinedByKey[key] = combined;
+            byKey[key] = Pick(arAp, rec, adj);
         }
 
-        // For rolling: overlay actuals on closed weeks
+        // For rolling: overlay actuals on closed weeks (Excel D).
         if (layer is "rolling")
         {
             try
@@ -313,10 +326,18 @@ public sealed class ForecastQueryService(
                 foreach (var key in categories.ForecastKeys)
                 {
                     var row = actuals.Rows.FirstOrDefault(r => r.CategoryKey == key);
-                    if (row is null || !byKey.TryGetValue(key, out var target)) continue;
+                    var actualWeek = Zeros();
+                    if (row is not null)
+                    {
+                        for (var i = 0; i < 13; i++)
+                            actualWeek[i] = row.WeekAmounts[i] ?? 0m;
+                    }
+                    actualsByKey[key] = actualWeek;
+
+                    if (!byKey.TryGetValue(key, out var target)) continue;
                     for (var i = 0; i < 13; i++)
                     {
-                        if (!actuals.WeekClosed[i] || row.WeekAmounts[i] is not decimal v) continue;
+                        if (!actuals.WeekClosed[i] || row?.WeekAmounts[i] is not decimal v) continue;
                         target[i] = v;
                     }
                 }
@@ -344,47 +365,177 @@ public sealed class ForecastQueryService(
             closing[i] = running;
         }
 
-        CashflowRowDto Row(string key, string label, CashflowRowKind kind, decimal[] amounts,
-            bool placeholder = false, bool editable = false) =>
-            new(key, label, kind, placeholder || amounts.All(a => a == 0) && editable, editable, amounts, amounts.Sum());
-
         string L(string key) => categories.Label(key, labels);
+
+        static CashflowCellFormulaDto Cell(string formula, params CashflowFormulaInputDto[] inputs) =>
+            new(formula, inputs);
+
+        static CashflowCellFormulaDto[] EmptyFormulas() =>
+            Enumerable.Range(0, 13).Select(_ => Cell("")).ToArray();
+
+        CashflowCellFormulaDto[] CategoryFormulas(string key)
+        {
+            var cells = new CashflowCellFormulaDto[13];
+            for (var i = 0; i < 13; i++)
+            {
+                var baseAmt = baseByKey.TryGetValue(key, out var b) ? b[i] : 0m;
+                var manualAmt = manualByKey.TryGetValue(key, out var m) ? m[i] : 0m;
+                var combinedAmt = combinedByKey.TryGetValue(key, out var c) ? c[i] : 0m;
+                var actualAmt = actualsByKey.TryGetValue(key, out var a) ? a[i] : 0m;
+                var closed = weekClosed[i];
+
+                cells[i] = layer switch
+                {
+                    "base" => Cell(
+                        "=Base (AR/AP)",
+                        new CashflowFormulaInputDto("Base (AR/AP)", baseAmt, "base")),
+                    "recurring" or "adjustments" => Cell(
+                        "=Manual (B)",
+                        new CashflowFormulaInputDto("Manual (B)", manualAmt, "manual")),
+                    "rolling" when closed => Cell(
+                        "=IF(Actual, Actuals, Combined)",
+                        new CashflowFormulaInputDto("Actuals (bank)", actualAmt, "actuals"),
+                        new CashflowFormulaInputDto("Combined (C)", combinedAmt, "combined")),
+                    "rolling" => Cell(
+                        "=IF(Actual, Actuals, Combined)",
+                        new CashflowFormulaInputDto("Combined (C)", combinedAmt, "combined"),
+                        new CashflowFormulaInputDto("Actuals (bank)", actualAmt, "actuals")),
+                    _ => Cell(
+                        "=Base + Manual",
+                        new CashflowFormulaInputDto("Base (AR/AP)", baseAmt, "base"),
+                        new CashflowFormulaInputDto("Manual (B)", manualAmt, "manual")),
+                };
+            }
+            return cells;
+        }
+
+        CashflowCellFormulaDto[] SumFormulas(IReadOnlyList<string> keys, string totalLabel)
+        {
+            var names = keys.Select(L).ToList();
+            var formula = names.Count == 0
+                ? $"={totalLabel}"
+                : $"=SUM({string.Join(", ", names)})";
+            var cells = new CashflowCellFormulaDto[13];
+            for (var i = 0; i < 13; i++)
+            {
+                var inputs = keys
+                    .Select(k => new CashflowFormulaInputDto(L(k), byKey[k][i], "row"))
+                    .ToArray();
+                cells[i] = Cell(formula, inputs);
+            }
+            return cells;
+        }
+
+        CashflowCellFormulaDto[] NetFormulas()
+        {
+            var cells = new CashflowCellFormulaDto[13];
+            for (var i = 0; i < 13; i++)
+            {
+                cells[i] = Cell(
+                    "=Total receipts − Total payments",
+                    new CashflowFormulaInputDto("Total receipts", totalReceipts[i], "row"),
+                    new CashflowFormulaInputDto("Total payments", totalPayments[i], "row"));
+            }
+            return cells;
+        }
+
+        CashflowCellFormulaDto[] OpeningFormulas()
+        {
+            var cells = new CashflowCellFormulaDto[13];
+            for (var i = 0; i < 13; i++)
+            {
+                if (i == 0)
+                {
+                    cells[i] = Cell(
+                        "=Setup opening",
+                        new CashflowFormulaInputDto("Setup opening cash", setup.OpeningCash, "setup"));
+                }
+                else
+                {
+                    cells[i] = Cell(
+                        "=Prior closing",
+                        new CashflowFormulaInputDto($"Closing W{i}", closing[i - 1], "row"));
+                }
+            }
+            return cells;
+        }
+
+        CashflowCellFormulaDto[] ClosingFormulas()
+        {
+            var cells = new CashflowCellFormulaDto[13];
+            for (var i = 0; i < 13; i++)
+            {
+                cells[i] = Cell(
+                    "=Opening + Net",
+                    new CashflowFormulaInputDto($"Opening W{i + 1}", opening[i], "row"),
+                    new CashflowFormulaInputDto($"Net W{i + 1}", net[i], "row"));
+            }
+            return cells;
+        }
+
+        CashflowRowDto Row(
+            string key,
+            string label,
+            CashflowRowKind kind,
+            decimal[] amounts,
+            CashflowCellFormulaDto[]? formulas = null,
+            bool placeholder = false,
+            bool editable = false) =>
+            new(
+                key,
+                label,
+                kind,
+                placeholder || amounts.All(a => a == 0) && editable,
+                editable,
+                amounts,
+                amounts.Sum(),
+                formulas);
 
         var rows = new List<CashflowRowDto>();
 
         if (layer == "rolling")
         {
             rows.Add(new CashflowRowDto("basis", "Basis", CashflowRowKind.Basis, false, false,
-                weekClosed.Select(c => c ? 1m : 0m).ToArray(), weekClosed.Count(c => c)));
+                weekClosed.Select(c => c ? 1m : 0m).ToArray(), weekClosed.Count(c => c), EmptyFormulas()));
         }
 
-        // Adjusted A: invoice drag + typed/manual edit. Rolling B is view-only (Actuals if closed else A).
-        var onRecurring = layer is "recurring";
+        // Combined (Excel C = A+B): invoice drag + typed/manual edit. Rolling (Excel D) is view-only.
         var flowEditable = layer is "base" or "recurring" or "adjusted";
 
-        rows.Add(Row("opening", "Opening cash", CashflowRowKind.Opening, opening));
+        rows.Add(Row("opening", "Opening cash", CashflowRowKind.Opening, opening, OpeningFormulas()));
         foreach (var key in categories.ReceiptKeys)
         {
-            rows.Add(Row(key, L(key), CashflowRowKind.Inflow, byKey[key],
+            rows.Add(Row(key, L(key), CashflowRowKind.Inflow, byKey[key], CategoryFormulas(key),
                 editable: flowEditable));
         }
-        rows.Add(Row("total_receipts", "Total receipts", CashflowRowKind.InflowTotal, totalReceipts));
+        rows.Add(Row(
+            "total_receipts",
+            "Total receipts",
+            CashflowRowKind.InflowTotal,
+            totalReceipts,
+            SumFormulas(categories.ReceiptKeys, "Total receipts")));
         foreach (var key in categories.PaymentKeys)
         {
-            rows.Add(Row(key, L(key), CashflowRowKind.Outflow, byKey[key],
+            rows.Add(Row(key, L(key), CashflowRowKind.Outflow, byKey[key], CategoryFormulas(key),
                 editable: flowEditable));
         }
-        rows.Add(Row("total_payments", "Total payments", CashflowRowKind.OutflowTotal, totalPayments));
-        rows.Add(Row("net", "Net cash flow", CashflowRowKind.Net, net));
+        rows.Add(Row(
+            "total_payments",
+            "Total payments",
+            CashflowRowKind.OutflowTotal,
+            totalPayments,
+            SumFormulas(categories.PaymentKeys, "Total payments")));
+        rows.Add(Row("net", "Net cash flow", CashflowRowKind.Net, net, NetFormulas()));
 
-        // Closing cash on Adjusted A and Rolling B (and base if shown).
+        // Closing cash on Combined (C) and Rolling (D) (and base if shown).
         if (layer is "base" or "adjusted" or "rolling")
         {
             rows.Add(Row(
                 "closing",
                 layer == "rolling" ? "Closing cash (rolling)" : "Closing cash",
                 CashflowRowKind.Closing,
-                closing));
+                closing,
+                ClosingFormulas()));
         }
 
         IEnumerable<ForecastLineDto> ContributorSource() => layer switch
@@ -555,7 +706,7 @@ public sealed class ForecastQueryService(
             setup.MinimumCashBuffer,
             scenario,
             layer,
-            "excel_v22_ar_ap_plus_block_b_recurring_helper_plus_manual_adjustments_rolling_actuals",
+            "excel_v22_combined_C_equals_A_plus_B_rolling_D_actuals_if_closed",
             weeks,
             weekClosed,
             rows,

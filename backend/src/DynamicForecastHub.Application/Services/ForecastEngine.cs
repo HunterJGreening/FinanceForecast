@@ -95,9 +95,9 @@ public sealed class ForecastEngine(
                 lineKey));
         }
 
-        // Companies never sit in two weeks: pull every invoice for a party+line into the week
-        // that already holds the most of their cash (runs on every import / Run schedule).
-        ConsolidatePartyWeeks(run.Lines.ToList(), setup);
+        // Companies never sit in two weeks. Prefer weeks from cash-date overrides so AR/AP
+        // overrides actually move the company (instead of snapping back to the largest week).
+        ConsolidatePartyWeeks(run.Lines.ToList(), setup, arOverrides, apOverrides);
 
         await recurring.AddLinesForScenarioAsync(run, scenario, setup, cancellationToken);
 
@@ -163,10 +163,15 @@ public sealed class ForecastEngine(
     }
 
     /// <summary>
-    /// AR/AP companies must appear in a single week per cashflow line. After import/run,
-    /// move every invoice for (party, line-item) into the week with the largest abs total.
+    /// AR/AP companies must appear in a single week per cashflow line.
+    /// If any invoice has a cash-date override, that override week wins (whole company moves there).
+    /// Otherwise use the week with the largest abs total.
     /// </summary>
-    private static void ConsolidatePartyWeeks(IList<ForecastLine> lines, ForecastSetup setup)
+    private static void ConsolidatePartyWeeks(
+        IList<ForecastLine> lines,
+        ForecastSetup setup,
+        IReadOnlyDictionary<string, ArOverride> arOverrides,
+        IReadOnlyDictionary<string, ApOverride> apOverrides)
     {
         var invoiceLines = lines
             .Where(l => l.Flow is ForecastFlow.Inflow or ForecastFlow.Outflow)
@@ -184,7 +189,28 @@ public sealed class ForecastEngine(
                 .ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
             if (weekTotals.Count <= 1) continue;
 
-            var targetWeek = weekTotals
+            var overrideWeekTotals = new Dictionary<int, decimal>();
+            foreach (var line in group)
+            {
+                var hasDateOverride = false;
+                if (line.Flow == ForecastFlow.Inflow)
+                {
+                    hasDateOverride = arOverrides.TryGetValue(line.InvoiceNumber, out var aro)
+                        && aro.ExpectedReceiptDate is not null;
+                }
+                else
+                {
+                    hasDateOverride = apOverrides.TryGetValue(line.InvoiceNumber, out var apo)
+                        && apo.PayDate is not null;
+                }
+
+                if (!hasDateOverride) continue;
+                overrideWeekTotals[line.WeekNumber] =
+                    overrideWeekTotals.GetValueOrDefault(line.WeekNumber) + line.Amount;
+            }
+
+            var pool = overrideWeekTotals.Count > 0 ? overrideWeekTotals : weekTotals;
+            var targetWeek = pool
                 .OrderByDescending(kv => Math.Abs(kv.Value))
                 .ThenBy(kv => kv.Key)
                 .First().Key;
@@ -195,7 +221,9 @@ public sealed class ForecastEngine(
                 line.WeekNumber = targetWeek;
                 line.HorizonDays = targetWeek * 7;
                 line.PeriodEnd = setup.WeekCommencing(targetWeek).AddDays(6);
-                line.Explanation = $"{line.Explanation} · consolidated → W{targetWeek}";
+                line.Explanation = overrideWeekTotals.Count > 0
+                    ? $"{line.Explanation} · override week W{targetWeek}"
+                    : $"{line.Explanation} · consolidated → W{targetWeek}";
             }
         }
     }

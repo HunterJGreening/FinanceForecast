@@ -201,11 +201,11 @@ public sealed class BankService(
             row++;
             if (string.IsNullOrWhiteSpace(line.Narrative)) continue;
 
-            var indicator = (line.TransactionIndicator ?? "").Trim().ToUpperInvariant();
+            var indicator = NormalizeTransactionIndicator(line.TransactionIndicator);
             decimal signed = indicator switch
             {
-                "CR" or "CREDIT" or "C" => Math.Abs(line.AbsoluteAmount),
-                "DR" or "DEBIT" or "D" => -Math.Abs(line.AbsoluteAmount),
+                "CR" => Math.Abs(line.AbsoluteAmount),
+                "DR" => -Math.Abs(line.AbsoluteAmount),
                 _ when line.AbsoluteAmount < 0 => line.AbsoluteAmount,
                 _ => -Math.Abs(line.AbsoluteAmount) // workbook treats unknown like DR for bank feeds
             };
@@ -355,6 +355,30 @@ public sealed class BankService(
         }
 
         return Task.FromResult((key, string.Join("; ", flags.Distinct()), week, ruleRow));
+    }
+
+    /// <summary>
+    /// Map bank extract type labels to CR (inflow) / DR (outflow).
+    /// Supports CR/DR and common bank wording: Deposit, Payment, Credit, Debit, Withdrawal.
+    /// </summary>
+    internal static string NormalizeTransactionIndicator(string? raw)
+    {
+        var s = (raw ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(s)) return "";
+
+        if (s is "CR" or "C" or "CREDIT" or "DEPOSIT" or "DEP" or "IN" or "INFLOW" or "RECEIPT")
+            return "CR";
+        if (s is "DR" or "D" or "DEBIT" or "PAYMENT" or "PAY" or "OUT" or "OUTFLOW"
+            or "WITHDRAWAL" or "WITHDRAW" or "WD")
+            return "DR";
+
+        if (s.Contains("DEPOSIT", StringComparison.Ordinal) || s.Contains("CREDIT", StringComparison.Ordinal))
+            return "CR";
+        if (s.Contains("PAYMENT", StringComparison.Ordinal) || s.Contains("DEBIT", StringComparison.Ordinal)
+            || s.Contains("WITHDRAW", StringComparison.Ordinal))
+            return "DR";
+
+        return s;
     }
 
     public async Task<BankReconciliationDto> GetReconciliationAsync(CancellationToken cancellationToken = default)

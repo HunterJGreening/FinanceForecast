@@ -547,31 +547,5 @@ function WidgetBody({
     );
   }
 
-  if (widget.type === "scenarioBands") {
-    return (
-      <div className="grid gap-2 sm:grid-cols-3">
-        {data.scenarioComparisons.map((band) => (
-          <div
-            key={band.scenario}
-            className={cn(
-              "rounded-md border border-border bg-surface p-2.5",
-              band.scenario === scenario && "border-accent/40 bg-accent-soft/40",
-            )}
-          >
-            <p className="text-[10px] uppercase tracking-wide text-muted">
-              {band.band} · {band.scenario}
-            </p>
-            <p className="mt-1 font-display text-lg font-semibold">
-              {formatAud(band.closingCashWeek13)}
-            </p>
-            <p className="mt-0.5 text-[11px] text-muted">
-              {formatAud(band.lowestWeeklyClosing)} – {formatAud(band.highestWeeklyClosing)}
-            </p>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
   return null;
 }

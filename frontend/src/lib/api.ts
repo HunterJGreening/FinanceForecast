@@ -187,6 +187,26 @@ export type CashflowRowKind =
 
 export type CashflowLayer = "base" | "recurring" | "adjustments" | "adjusted" | "rolling";
 
+export type CashflowFormulaRole =
+  | "base"
+  | "manual"
+  | "actuals"
+  | "row"
+  | "setup"
+  | "combined"
+  | string;
+
+export interface CashflowFormulaInputDto {
+  label: string;
+  amount: number;
+  role: CashflowFormulaRole;
+}
+
+export interface CashflowCellFormulaDto {
+  formula: string;
+  inputs: CashflowFormulaInputDto[];
+}
+
 export interface CashflowRowDto {
   categoryKey: string;
   label: string;
@@ -195,6 +215,8 @@ export interface CashflowRowDto {
   isEditable: boolean;
   weekAmounts: number[];
   total: number;
+  /** Per-week Excel-style formula + source figures (length 13). */
+  weekFormulas?: CashflowCellFormulaDto[] | null;
 }
 
 export interface CashflowContributorDto {
@@ -512,20 +534,31 @@ export const api = {
     uploadForm<ExcelPreviewResult>(`/api/data-sources/excel/${kind}/preview`, file, excelFormExtras(options)),
   commitExcel: (kind: "ar" | "ap", file: File, options?: ExcelImportClientOptions) =>
     uploadForm<ImportBatch>(`/api/data-sources/excel/${kind}`, file, excelFormExtras(options)),
-  previewPaymentCsv: (file: File, side: "ar" | "ap" | "both" = "both") =>
+  previewPaymentCsv: (
+    file: File,
+    side: "ar" | "ap" | "both" = "both",
+    mappings?: Record<string, string> | null,
+  ) =>
     uploadForm<PaymentCsvPreviewResult>(
       `/api/data-sources/csv/payments/preview?side=${side}`,
       file,
+      mappings && Object.keys(mappings).length
+        ? { mappings: JSON.stringify(mappings) }
+        : undefined,
     ),
   commitPaymentCsv: (
     file: File,
     take = 400,
     side: "ar" | "ap" | "both" = "both",
     replace: "side" | "all" | "none" = "side",
+    mappings?: Record<string, string> | null,
   ) =>
     uploadForm<ImportBatch>(
       `/api/data-sources/csv/payments?take=${take}&side=${side}&replace=${replace}`,
       file,
+      mappings && Object.keys(mappings).length
+        ? { mappings: JSON.stringify(mappings) }
+        : undefined,
     ),
   dataSourceStatus: () => request<DataSourceStatusDto>("/api/data-sources/status"),
   disconnectCsv: () =>
@@ -821,7 +854,7 @@ export interface ImportBankLineRequest {
   categoryOverride?: string;
 }
 
-/** Bank Extract paste (workbook A:X) — CR/DR × FX → AUD. */
+/** Bank Extract paste (workbook A:X) — Deposit/Payment or CR/DR × FX → AUD. */
 export interface ImportBankExtractLineRequest {
   transactionDate: string;
   narrative: string;

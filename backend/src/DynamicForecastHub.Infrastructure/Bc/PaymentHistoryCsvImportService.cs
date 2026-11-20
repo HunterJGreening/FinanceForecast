@@ -67,7 +67,10 @@ public sealed class PaymentHistoryCsvImportService(
         ["ClearingDate"] = ["clearingdate", "paymentdate", "paiddate", "settleddate"]
     };
 
-    public PaymentCsvPreviewResult Preview(Stream stream, PaymentCsvSide side = PaymentCsvSide.Both)
+    public PaymentCsvPreviewResult Preview(
+        Stream stream,
+        PaymentCsvSide side = PaymentCsvSide.Both,
+        IReadOnlyDictionary<string, string>? columnMap = null)
     {
         try
         {
@@ -76,14 +79,16 @@ public sealed class PaymentHistoryCsvImportService(
                 return new PaymentCsvPreviewResult(0, 0, 0, [], [], [], ["No data rows found."], []);
 
             var headers = rawRows[0].Keys.ToList();
-            var map = BuildColumnMap(headers);
+            var map = BuildColumnMap(headers, columnMap);
             var sampleRaw = rawRows.FirstOrDefault();
             var mappings = BuildFieldMappings(map, sampleRaw);
+            // Always preview the file as-is (raw headers) so the grid matches tinted mapped columns.
+            var rawSamples = rawRows.Take(5).ToList();
             if (!HasMinimumColumns(map))
             {
-                return new PaymentCsvPreviewResult(rawRows.Count, 0, 0, headers, rawRows.Take(3).ToList(), [],
+                return new PaymentCsvPreviewResult(rawRows.Count, 0, 0, headers, rawSamples, [],
                 [
-                    "Could not map invoice columns. Need an invoice/bill number (or id), an amount, and ideally a party + date. "
+                    "Could not map invoice columns. Remap below: need an invoice/bill number (or id), an amount, and ideally a party + date. "
                     + "Accepted examples: Invoice/Bill/Document_No, Amount/Amount_Due/Balance, Vendor/Customer/Cust_Num, Due_Date/Invoice_Date."
                 ],
                 mappings);
@@ -122,7 +127,7 @@ public sealed class PaymentHistoryCsvImportService(
                 ar.Count,
                 ap.Count,
                 headers,
-                rows.Take(5).ToList(),
+                rawSamples,
                 notes,
                 [],
                 mappings);
@@ -180,16 +185,17 @@ public sealed class PaymentHistoryCsvImportService(
         int take = 400,
         PaymentCsvSide side = PaymentCsvSide.Both,
         PaymentCsvReplaceScope replace = PaymentCsvReplaceScope.Side,
+        IReadOnlyDictionary<string, string>? columnMap = null,
         CancellationToken cancellationToken = default)
     {
         var rawRows = ReadRows(stream);
         if (rawRows.Count == 0)
             throw new InvalidOperationException("CSV has no data rows.");
 
-        var map = BuildColumnMap(rawRows[0].Keys);
+        var map = BuildColumnMap(rawRows[0].Keys, columnMap);
         if (!HasMinimumColumns(map))
             throw new InvalidOperationException(
-                "CSV columns could not be mapped. Need an invoice/bill id, an amount, and ideally party + date columns "
+                "CSV columns could not be mapped. Remap in Preview mapping: need an invoice/bill id, an amount, and ideally party + date columns "
                 + "(e.g. Invoice/Bill/Document_No, Amount/Balance, Vendor/Customer, Due_Date).");
 
         var rows = NormalizeRows(rawRows, map);
@@ -616,9 +622,12 @@ public sealed class PaymentHistoryCsvImportService(
                || m.Contains("regulatory");
     }
 
-    private static Dictionary<string, string?> BuildColumnMap(IEnumerable<string> headers)
+    private static Dictionary<string, string?> BuildColumnMap(
+        IEnumerable<string> headers,
+        IReadOnlyDictionary<string, string>? columnMap = null)
     {
-        var normalized = headers
+        var headerList = headers.ToList();
+        var normalized = headerList
             .Select(h => (Raw: h, Norm: Normalize(h)))
             .Where(h => !string.IsNullOrEmpty(h.Norm))
             .ToList();
@@ -663,6 +672,43 @@ public sealed class PaymentHistoryCsvImportService(
 
             map[field] = hit;
             if (hit is not null) used.Add(hit);
+        }
+
+        if (columnMap is not null)
+        {
+            foreach (var (target, sourceHeader) in columnMap)
+            {
+                if (string.IsNullOrWhiteSpace(target) || !FieldAliases.ContainsKey(target))
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(sourceHeader))
+                {
+                    if (map.TryGetValue(target, out var prev) && prev is not null)
+                        used.Remove(prev);
+                    map[target] = null;
+                    continue;
+                }
+
+                var match = headerList.FirstOrDefault(h =>
+                    string.Equals(h, sourceHeader, StringComparison.OrdinalIgnoreCase)
+                    || Normalize(h) == Normalize(sourceHeader));
+                if (match is null) continue;
+
+                if (map.TryGetValue(target, out var old) && old is not null)
+                    used.Remove(old);
+
+                foreach (var key in map.Keys
+                             .Where(k =>
+                                 string.Equals(map[k], match, StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(k, target, StringComparison.OrdinalIgnoreCase))
+                             .ToList())
+                {
+                    map[key] = null;
+                }
+
+                map[target] = match;
+                used.Add(match);
+            }
         }
 
         return map;

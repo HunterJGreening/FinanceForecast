@@ -28,8 +28,8 @@ W1 opening = Setup. Later weeks = prior closing (workbook rollforward). Rising o
 
 | UI label | Meaning |
 | --- | --- |
-| Adjusted Forecast A | AR/AP + planned cash + active adjustment log |
-| Rolling Forecast B | Bank Actuals for closed weeks, else A |
+| Combined forecast (Excel C = A+B) | Base AR/AP + Manual (planned cash + adjustment log) |
+| Rolling forecast (Excel D) | Bank Actuals for closed weeks, else Combined |
 
 ---
 
@@ -141,7 +141,7 @@ Legacy remap (`CashflowLineItemCatalog.MigrateLegacyKey`): `suppliers`→`vendor
 
 UI labels say “Planned cash (Block B)” so Recurring is not mistaken for Excel Base A.
 
-In the product UI, **Adjusted Forecast A** ≈ workbook C (A+B), and **Rolling Forecast B** ≈ workbook D.
+In the product UI, **Combined forecast** = workbook C (A+B), and **Rolling forecast** = workbook D. Hover or click a cashflow cell to see the Excel-style formula and source figures.
 
 ---
 

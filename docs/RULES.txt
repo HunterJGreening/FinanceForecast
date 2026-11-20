@@ -20,8 +20,8 @@ R1.3  Line items: Customer receipts, Other receipts, Vendor Payments, Sundry,
 --------------------------------------------------------------------------------
 2. FORECAST
 --------------------------------------------------------------------------------
-R2.1  Adjusted Forecast A = AR/AP + Manual Adjustments (planned cash + log).
-R2.2  Rolling Forecast B = bank Actuals for closed weeks, else A.
+R2.1  Combined forecast (Excel C) = AR/AP + Manual Adjustments (planned cash + log).
+R2.2  Rolling forecast (Excel D) = bank Actuals for closed weeks, else Combined.
 R2.3  Opening W1 = Setup; later openings = prior closing (not a constant).
 R2.4  Import and AR/AP override changes auto-rebuild the forecast.
 R2.5  Include → in forecast; Exclude → out of forecast but still visible on Review.

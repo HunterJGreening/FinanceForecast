@@ -99,7 +99,11 @@ public enum PaymentCsvReplaceScope
 
 public interface IPaymentHistoryCsvImportService
 {
-    PaymentCsvPreviewResult Preview(Stream stream, PaymentCsvSide side = PaymentCsvSide.Both);
+    /// <param name="columnMap">Optional targetField → raw CSV header overrides (same shape as Excel).</param>
+    PaymentCsvPreviewResult Preview(
+        Stream stream,
+        PaymentCsvSide side = PaymentCsvSide.Both,
+        IReadOnlyDictionary<string, string>? columnMap = null);
     Task<ImportBatch> CommitAsync(
         Stream stream,
         string actor,
@@ -107,6 +111,7 @@ public interface IPaymentHistoryCsvImportService
         int take = 400,
         PaymentCsvSide side = PaymentCsvSide.Both,
         PaymentCsvReplaceScope replace = PaymentCsvReplaceScope.Side,
+        IReadOnlyDictionary<string, string>? columnMap = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

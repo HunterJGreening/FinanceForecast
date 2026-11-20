@@ -8,7 +8,6 @@ export type DashboardWidgetType =
   | "cashPath"
   | "topMovers"
   | "drivers"
-  | "scenarioBands"
   | "metric";
 
 /** Built-in KPI keys from the executive API plus derived calcs. */
@@ -32,7 +31,6 @@ export type CashPathSettings = {
 };
 export type TopMoversSettings = { count: 5 | 12 | 20 };
 export type DriversSettings = Record<string, never>;
-export type ScenarioBandsSettings = Record<string, never>;
 export type MetricWidgetSettings = { calc: MetricCalc };
 
 export type WidgetSettingsByType = {
@@ -40,7 +38,6 @@ export type WidgetSettingsByType = {
   cashPath: CashPathSettings;
   topMovers: TopMoversSettings;
   drivers: DriversSettings;
-  scenarioBands: ScenarioBandsSettings;
   metric: MetricWidgetSettings;
 };
 
@@ -59,7 +56,7 @@ export type DashboardLayoutPrefs = {
 
 export const METRIC_CALC_OPTIONS: { id: MetricCalc; label: string; hint: string }[] = [
   { id: "opening", label: "Opening cash", hint: "Setup opening balance" },
-  { id: "closing13", label: "Cash @ week 13", hint: "Closing cash for selected scenario" },
+  { id: "closing13", label: "Cash @ week 13", hint: "Closing cash at week 13" },
   { id: "receipts13", label: "13-week receipts", hint: "Total inflows" },
   { id: "payments13", label: "13-week payments", hint: "Total outflows" },
   { id: "net13", label: "13-week net", hint: "Receipts − payments" },
@@ -67,7 +64,7 @@ export const METRIC_CALC_OPTIONS: { id: MetricCalc; label: string; hint: string 
   { id: "runwayWeeks", label: "Runway (weeks)", hint: "Opening ÷ avg weekly burn" },
   { id: "lowestClose", label: "Lowest weekly close", hint: "Min closing cash in horizon" },
   { id: "highestClose", label: "Highest weekly close", hint: "Max closing cash in horizon" },
-  { id: "bandSpread", label: "Scenario spread", hint: "High − Low week-13 close" },
+  { id: "bandSpread", label: "Close range", hint: "Highest − lowest weekly close" },
 ];
 
 export const WIDGET_CATALOG: {
@@ -116,13 +113,6 @@ export const WIDGET_CATALOG: {
     defaultSpan: 2,
     defaultSettings: {} satisfies DriversSettings,
   },
-  {
-    type: "scenarioBands",
-    label: "Scenario bands",
-    description: "Low / Mid / High week-13 close",
-    defaultSpan: 2,
-    defaultSettings: {} satisfies ScenarioBandsSettings,
-  },
 ];
 
 export function newWidgetId() {
@@ -161,10 +151,13 @@ export function normalizeDashboardPrefs(raw: unknown): DashboardLayoutPrefs {
 
   const obj = raw as Record<string, unknown>;
   if (obj.version === 2 && Array.isArray(obj.layout)) {
+    const layout = (obj.layout as DashboardWidgetInstance[]).filter(
+      (w) => w.type !== ("scenarioBands" as DashboardWidgetType),
+    );
     return {
       version: 2,
       scenario: (obj.scenario as ForecastScenario) || "Expected",
-      layout: obj.layout as DashboardWidgetInstance[],
+      layout,
     };
   }
 
@@ -185,7 +178,6 @@ export function normalizeDashboardPrefs(raw: unknown): DashboardLayoutPrefs {
       createWidget("kpi", { settings: { calc: "payments13" } }),
     );
   }
-  if (widgets.scenarioBands) layout.push(createWidget("scenarioBands"));
   if (widgets.cashPath !== false) {
     layout.push(
       createWidget("cashPath", {

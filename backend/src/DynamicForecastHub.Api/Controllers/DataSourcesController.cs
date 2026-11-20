@@ -107,37 +107,23 @@ public sealed class DataSourcesController(
         return Ok(batch);
     }
 
-    private static ExcelImportOptions ParseExcelOptions(string? sheetName, int? headerRow, string? mappingsJson)
-    {
-        IReadOnlyDictionary<string, string>? columnMap = null;
-        if (!string.IsNullOrWhiteSpace(mappingsJson))
-        {
-            try
-            {
-                var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(mappingsJson, JsonOptions);
-                if (parsed is { Count: > 0 })
-                    columnMap = parsed;
-            }
-            catch (JsonException)
-            {
-                // Ignore bad mappings JSON; fall back to auto-map.
-            }
-        }
-
-        return new ExcelImportOptions(
+    private static ExcelImportOptions ParseExcelOptions(string? sheetName, int? headerRow, string? mappingsJson) =>
+        new(
             string.IsNullOrWhiteSpace(sheetName) ? null : sheetName.Trim(),
             headerRow is > 0 ? headerRow.Value : 1,
-            columnMap);
-    }
+            ParseColumnMap(mappingsJson));
 
     [HttpPost("csv/payments/preview")]
     [RequestSizeLimit(80_000_000)]
     public async Task<IActionResult> PreviewPaymentCsv(
-        IFormFile file, [FromQuery] string side = "both", CancellationToken ct = default)
+        IFormFile file,
+        [FromQuery] string side = "both",
+        [FromForm] string? mappings = null,
+        CancellationToken ct = default)
     {
         if (file is null || file.Length == 0) return BadRequest(new { message = "File required." });
         await using var stream = file.OpenReadStream();
-        return Ok(paymentCsv.Preview(stream, ParseCsvSide(side)));
+        return Ok(paymentCsv.Preview(stream, ParseCsvSide(side), ParseColumnMap(mappings)));
     }
 
     [HttpPost("csv/payments")]
@@ -147,6 +133,7 @@ public sealed class DataSourcesController(
         [FromQuery] int take = 400,
         [FromQuery] string side = "both",
         [FromQuery] string replace = "side",
+        [FromForm] string? mappings = null,
         CancellationToken ct = default)
     {
         if (file is null || file.Length == 0) return BadRequest(new { message = "File required." });
@@ -161,6 +148,7 @@ public sealed class DataSourcesController(
                 take,
                 ParseCsvSide(side),
                 ParseReplaceScope(replace),
+                ParseColumnMap(mappings),
                 ct);
             await engine.RunAsync(actor, ct);
             return Ok(batch);
@@ -168,6 +156,20 @@ public sealed class DataSourcesController(
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    private static IReadOnlyDictionary<string, string>? ParseColumnMap(string? mappingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(mappingsJson)) return null;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(mappingsJson, JsonOptions);
+            return parsed is { Count: > 0 } ? parsed : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

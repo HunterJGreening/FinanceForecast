@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import type { FieldMappingDto } from "@/lib/api";
 
 /** ADF-style source column → cashflow field mapping table. */
@@ -11,6 +12,8 @@ export function FieldMappingPanel({
   emptyHint = "Preview a file to see how columns connect into cashflow.",
   editable = false,
   headers = [],
+  activeField = null,
+  onActiveFieldChange,
   onSourceChange,
 }: {
   title?: string;
@@ -19,6 +22,9 @@ export function FieldMappingPanel({
   emptyHint?: string;
   editable?: boolean;
   headers?: string[];
+  /** Highlighted target field — used with grid click-to-map. */
+  activeField?: string | null;
+  onActiveFieldChange?: (targetField: string | null) => void;
   onSourceChange?: (targetField: string, sourceColumn: string | null) => void;
 }) {
   if (!mappings.length) {
@@ -60,53 +66,95 @@ export function FieldMappingPanel({
             </tr>
           </thead>
           <tbody>
-            {mappings.map((m) => (
-              <tr key={m.targetField} className="border-b border-border/70 last:border-0">
-                <td className="px-3 py-1.5 font-mono text-[11px]">
-                  {editable && onSourceChange ? (
-                    <select
-                      className="w-full max-w-[12rem] rounded border border-border bg-surface px-1.5 py-1 font-mono text-[11px]"
-                      value={m.sourceColumn ?? ""}
-                      onChange={(e) =>
-                        onSourceChange(m.targetField, e.target.value ? e.target.value : null)
-                      }
-                    >
-                      <option value="">—</option>
-                      {headers.map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                      {m.sourceColumn && !headers.includes(m.sourceColumn) ? (
-                        <option value={m.sourceColumn}>{m.sourceColumn}</option>
-                      ) : null}
-                    </select>
-                  ) : (
-                    (m.sourceColumn ?? <span className="text-muted">—</span>)
+            {mappings.map((m) => {
+              const isActive = activeField === m.targetField;
+              return (
+                <tr
+                  key={m.targetField}
+                  className={cn(
+                    "border-b border-border/70 last:border-0",
+                    isActive && "bg-accent/10",
+                    onActiveFieldChange && "cursor-pointer hover:bg-surface-2",
                   )}
-                </td>
-                <td className="px-3 py-1.5 font-medium">
-                  {m.targetField}
-                  {m.required ? <span className="ml-1 text-danger">*</span> : null}
-                </td>
-                <td className="px-3 py-1.5 text-muted">{m.cashflowRole}</td>
-                <td className="max-w-[8rem] truncate px-3 py-1.5 font-mono text-[11px] text-muted">
-                  {m.sample ?? "—"}
-                </td>
-                <td className="px-3 py-1.5">
-                  {m.mapped ? (
-                    <Badge tone="success">Mapped</Badge>
-                  ) : m.required ? (
-                    <Badge tone="danger">Missing</Badge>
-                  ) : (
-                    <Badge tone="neutral">Optional</Badge>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  onClick={() => onActiveFieldChange?.(m.targetField)}
+                >
+                  <td className="px-3 py-1.5 font-mono text-[11px]">
+                    {editable && onSourceChange ? (
+                      <select
+                        className="w-full max-w-[12rem] rounded border border-border bg-surface px-1.5 py-1 font-mono text-[11px]"
+                        value={m.sourceColumn ?? ""}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          onSourceChange(m.targetField, e.target.value ? e.target.value : null)
+                        }
+                      >
+                        <option value="">—</option>
+                        {headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                        {m.sourceColumn && !headers.includes(m.sourceColumn) ? (
+                          <option value={m.sourceColumn}>{m.sourceColumn}</option>
+                        ) : null}
+                      </select>
+                    ) : (
+                      (m.sourceColumn ?? <span className="text-muted">—</span>)
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5 font-medium">
+                    {m.targetField}
+                    {m.required ? <span className="ml-1 text-danger">*</span> : null}
+                  </td>
+                  <td className="px-3 py-1.5 text-muted">{m.cashflowRole}</td>
+                  <td className="max-w-[8rem] truncate px-3 py-1.5 font-mono text-[11px] text-muted">
+                    {m.sample ?? "—"}
+                  </td>
+                  <td className="px-3 py-1.5">
+                    {m.mapped ? (
+                      <Badge tone="success">Mapped</Badge>
+                    ) : m.required ? (
+                      <Badge tone="danger">Missing</Badge>
+                    ) : (
+                      <Badge tone="neutral">Optional</Badge>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+/** Apply a source-column change and refresh the sample from the first preview row. */
+export function applyMappingSource(
+  mappings: FieldMappingDto[],
+  targetField: string,
+  sourceColumn: string | null,
+  sampleRow?: Record<string, string> | null,
+): FieldMappingDto[] {
+  let sample: string | null = null;
+  if (sourceColumn && sampleRow) {
+    const direct = sampleRow[sourceColumn];
+    if (direct != null && String(direct).trim()) sample = String(direct);
+    else {
+      const hit = Object.entries(sampleRow).find(
+        ([k]) => k.localeCompare(sourceColumn, undefined, { sensitivity: "accent" }) === 0,
+      );
+      if (hit?.[1] != null && String(hit[1]).trim()) sample = String(hit[1]);
+    }
+  }
+  return mappings.map((m) =>
+    m.targetField === targetField
+      ? {
+          ...m,
+          sourceColumn: sourceColumn || null,
+          sample,
+          mapped: Boolean(sourceColumn),
+        }
+      : m,
   );
 }

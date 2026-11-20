@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ExcelMappingEditor } from "@/components/excel-mapping-editor";
-import { FieldMappingPanel } from "@/components/field-mapping-panel";
+import { applyMappingSource, FieldMappingPanel } from "@/components/field-mapping-panel";
 import { SqlResultsGrid } from "@/components/sql-results-grid";
 import { ErrorState, PageHeader, Panel } from "@/components/ui/panel";
 import { notifyDatasetCleared, notifyForecastRun } from "@/lib/dataset-events";
@@ -50,6 +50,8 @@ export default function DataSourcesPage() {
   const [apMappings, setApMappings] = useState<FieldMappingDto[]>([]);
   const [arCsvPreview, setArCsvPreview] = useState<PaymentCsvPreviewResult | null>(null);
   const [apCsvPreview, setApCsvPreview] = useState<PaymentCsvPreviewResult | null>(null);
+  const [arCsvMappings, setArCsvMappings] = useState<FieldMappingDto[]>([]);
+  const [apCsvMappings, setApCsvMappings] = useState<FieldMappingDto[]>([]);
   const [csvTake, setCsvTake] = useState(400);
   const [lastBatch, setLastBatch] = useState<ImportBatch | null>(null);
   const [bcFieldMap, setBcFieldMap] = useState<BcFieldMapResponse | null>(null);
@@ -172,6 +174,8 @@ export default function DataSourcesPage() {
       setApCsvFile(null);
       setArCsvPreview(null);
       setApCsvPreview(null);
+      setArCsvMappings([]);
+      setApCsvMappings([]);
       setArFile(null);
       setApFile(null);
       setArPreview(null);
@@ -230,16 +234,32 @@ export default function DataSourcesPage() {
     }
   }
 
-  async function previewCsv(side: "ar" | "ap") {
+  async function previewCsv(
+    side: "ar" | "ap",
+    mappingsOverride?: FieldMappingDto[] | null,
+  ) {
     const file = side === "ar" ? arCsvFile : apCsvFile;
     if (!file) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await api.previewPaymentCsv(file, side);
-      if (side === "ar") setArCsvPreview(result);
-      else setApCsvPreview(result);
+      const current = mappingsOverride ?? (side === "ar" ? arCsvMappings : apCsvMappings);
+      const columnMap =
+        mappingsOverride === null
+          ? undefined
+          : current.length
+            ? mappingsToColumnMap(current)
+            : undefined;
+      const result = await api.previewPaymentCsv(file, side, columnMap);
+      if (side === "ar") {
+        setArCsvPreview(result);
+        setArCsvMappings(result.mappings ?? []);
+      } else {
+        setApCsvPreview(result);
+        setApCsvMappings(result.mappings ?? []);
+      }
       if (result.errors.length) setError(result.errors.join("; "));
+      else setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "CSV preview failed");
     } finally {
@@ -263,19 +283,21 @@ export default function DataSourcesPage() {
       let apCount = 0;
 
       // Separate AR / AP CSV panels — each file maps only to its side.
+      const arCsvMap = arCsvMappings.length ? mappingsToColumnMap(arCsvMappings) : undefined;
+      const apCsvMap = apCsvMappings.length ? mappingsToColumnMap(apCsvMappings) : undefined;
       if (arCsvFile || apCsvFile) {
         if (arCsvFile && apCsvFile) {
-          last = await api.commitPaymentCsv(arCsvFile, csvTake, "ar", "all");
+          last = await api.commitPaymentCsv(arCsvFile, csvTake, "ar", "all", arCsvMap);
           arCount = last.salesInvoiceCount;
-          last = await api.commitPaymentCsv(apCsvFile, csvTake, "ap", "none");
+          last = await api.commitPaymentCsv(apCsvFile, csvTake, "ap", "none", apCsvMap);
           apCount = last.purchaseInvoiceCount;
           parts.push(`CSV AR ${arCount}`, `CSV AP ${apCount}`);
         } else if (arCsvFile) {
-          last = await api.commitPaymentCsv(arCsvFile, csvTake, "ar", "side");
+          last = await api.commitPaymentCsv(arCsvFile, csvTake, "ar", "side", arCsvMap);
           arCount = last.salesInvoiceCount;
           parts.push(`CSV AR ${arCount}`);
         } else if (apCsvFile) {
-          last = await api.commitPaymentCsv(apCsvFile, csvTake, "ap", "side");
+          last = await api.commitPaymentCsv(apCsvFile, csvTake, "ap", "side", apCsvMap);
           apCount = last.purchaseInvoiceCount;
           parts.push(`CSV AP ${apCount}`);
         }
@@ -475,6 +497,7 @@ export default function DataSourcesPage() {
               csvRowCount={arCsvPreview?.rowCount}
               csvNotes={arCsvPreview?.classificationNotes ?? []}
               csvPreview={arCsvPreview}
+              csvMappings={arCsvMappings}
               excelPreview={arPreview}
               excelMappings={arMappings}
               connected={(status?.csvArCount ?? 0) > 0 || (status?.latestBatch?.salesInvoiceCount ?? 0) > 0}
@@ -482,13 +505,16 @@ export default function DataSourcesPage() {
               onCsvFile={(f) => {
                 setArCsvFile(f);
                 setArCsvPreview(null);
+                setArCsvMappings([]);
               }}
               onExcelFile={(f) => {
                 setArFile(f);
                 setArPreview(null);
                 setArMappings([]);
               }}
-              onCsvPreview={() => previewCsv("ar")}
+              onCsvPreview={() => previewCsv("ar", null)}
+              onCsvMappingsChange={setArCsvMappings}
+              onCsvRefresh={() => previewCsv("ar")}
               onExcelPreview={() => preview("ar", arFile)}
               onExcelMappingsChange={setArMappings}
               onExcelSheetOrHeaderChange={(sheetName, headerRow) =>
@@ -512,6 +538,7 @@ export default function DataSourcesPage() {
               csvRowCount={apCsvPreview?.rowCount}
               csvNotes={apCsvPreview?.classificationNotes ?? []}
               csvPreview={apCsvPreview}
+              csvMappings={apCsvMappings}
               excelPreview={apPreview}
               excelMappings={apMappings}
               connected={(status?.csvApCount ?? 0) > 0 || (status?.latestBatch?.purchaseInvoiceCount ?? 0) > 0}
@@ -519,13 +546,16 @@ export default function DataSourcesPage() {
               onCsvFile={(f) => {
                 setApCsvFile(f);
                 setApCsvPreview(null);
+                setApCsvMappings([]);
               }}
               onExcelFile={(f) => {
                 setApFile(f);
                 setApPreview(null);
                 setApMappings([]);
               }}
-              onCsvPreview={() => previewCsv("ap")}
+              onCsvPreview={() => previewCsv("ap", null)}
+              onCsvMappingsChange={setApCsvMappings}
+              onCsvRefresh={() => previewCsv("ap")}
               onExcelPreview={() => preview("ap", apFile)}
               onExcelMappingsChange={setApMappings}
               onExcelSheetOrHeaderChange={(sheetName, headerRow) =>
@@ -564,7 +594,7 @@ export default function DataSourcesPage() {
             <p className="text-[10px] uppercase tracking-[0.12em] text-muted">Excel templates</p>
             <p className="mt-1 text-sm text-muted">
               Download blank AR / AP workbooks, fill columns, then choose them above and hit Import.
-              After you run the schedule, use Cashflow → Push. It follows the header data source:
+              After you Run forecast (data ribbon), use Cashflow → Push. It follows the header data source:
               AR and AP payment CSVs are each updated in place, and an Excel source gets due dates,
               amounts, and the category cashflow sheet.
             </p>
@@ -659,7 +689,7 @@ export default function DataSourcesPage() {
           </p>
           <p className="mt-1 text-muted">{lastBatch.message}</p>
           <p className="mt-2 text-xs text-muted">
-            Next: review AR/AP, then Cashflow → Run schedule. API base:{" "}
+            Next: review AR/AP, then data ribbon → Run forecast. API base:{" "}
             {apiBaseUrl}
           </p>
         </Panel>
@@ -702,6 +732,7 @@ function ImportSidePanel({
   csvRowCount,
   csvNotes,
   csvPreview,
+  csvMappings,
   excelPreview,
   excelMappings,
   connected,
@@ -709,6 +740,8 @@ function ImportSidePanel({
   onCsvFile,
   onExcelFile,
   onCsvPreview,
+  onCsvMappingsChange,
+  onCsvRefresh,
   onExcelPreview,
   onExcelMappingsChange,
   onExcelSheetOrHeaderChange,
@@ -723,6 +756,7 @@ function ImportSidePanel({
   csvRowCount?: number;
   csvNotes: string[];
   csvPreview: PaymentCsvPreviewResult | null;
+  csvMappings: FieldMappingDto[];
   excelPreview: ExcelPreviewResult | null;
   excelMappings: FieldMappingDto[];
   connected: boolean;
@@ -730,11 +764,42 @@ function ImportSidePanel({
   onCsvFile: (f: File | null) => void;
   onExcelFile: (f: File | null) => void;
   onCsvPreview: () => void;
+  onCsvMappingsChange: (next: FieldMappingDto[]) => void;
+  onCsvRefresh: () => void;
   onExcelPreview: () => void;
   onExcelMappingsChange: (next: FieldMappingDto[]) => void;
   onExcelSheetOrHeaderChange: (sheetName: string, headerRow: number) => void;
   onExcelRefreshSamples: () => void;
 }) {
+  const [csvActiveField, setCsvActiveField] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!csvMappings.length) {
+      setCsvActiveField(null);
+      return;
+    }
+    if (!csvActiveField || !csvMappings.some((m) => m.targetField === csvActiveField)) {
+      const firstMissing = csvMappings.find((m) => m.required && !m.mapped);
+      setCsvActiveField(firstMissing?.targetField ?? csvMappings[0]?.targetField ?? null);
+    }
+  }, [csvMappings, csvActiveField]);
+
+  const csvMappedHeaders = (csvMappings.length ? csvMappings : csvPreview?.mappings ?? [])
+    .filter((m) => m.sourceColumn)
+    .map((m) => m.sourceColumn as string);
+
+  const csvActiveHeader =
+    csvActiveField != null
+      ? csvMappings.find((m) => m.targetField === csvActiveField)?.sourceColumn ?? null
+      : null;
+
+  function setCsvSource(targetField: string, sourceColumn: string | null) {
+    setCsvActiveField(targetField);
+    onCsvMappingsChange(
+      applyMappingSource(csvMappings, targetField, sourceColumn, csvPreview?.sampleRows?.[0]),
+    );
+  }
+
   return (
     <div className="rounded-md border border-border bg-surface p-4">
       <h3 className="font-medium">{title}</h3>
@@ -754,6 +819,11 @@ function ImportSidePanel({
         <Button variant="secondary" disabled={busy || !csvFile} onClick={onCsvPreview}>
           Preview mapping
         </Button>
+        {csvPreview ? (
+          <Button variant="secondary" disabled={busy || !csvFile} onClick={onCsvRefresh}>
+            Re-check mapping
+          </Button>
+        ) : null}
       </div>
       {csvFile ? <p className="mt-2 text-xs text-muted">{csvFile.name}</p> : null}
       {connected ? (
@@ -777,23 +847,51 @@ function ImportSidePanel({
         </div>
       ) : null}
       {csvPreview ? (
-        <SqlResultsGrid
-          title={csvFile?.name ?? "payment.csv"}
-          subtitle={`SELECT TOP ${(csvPreview.sampleRows ?? []).length || 5} * · ${(csvPreview.rowCount ?? 0).toLocaleString()} file rows`}
-          headers={csvPreview.headers ?? []}
-          rows={csvPreview.sampleRows ?? []}
-          mappedHeaders={(csvPreview.mappings ?? [])
-            .filter((m) => m.sourceColumn)
-            .map((m) => m.sourceColumn as string)}
-          emptyHint="Preview returned no sample rows."
+        <>
+          <SqlResultsGrid
+            title={csvFile?.name ?? "payment.csv"}
+            subtitle={`SELECT TOP ${(csvPreview.sampleRows ?? []).length || 5} * · ${(csvPreview.rowCount ?? 0).toLocaleString()} file rows`}
+            headers={csvPreview.headers ?? []}
+            rows={csvPreview.sampleRows ?? []}
+            mappedHeaders={csvMappedHeaders}
+            activeHeader={csvActiveHeader}
+            onHeaderClick={(header) => {
+              if (!csvActiveField) return;
+              setCsvSource(csvActiveField, header);
+            }}
+            emptyHint="Preview returned no sample rows."
+          />
+          {csvPreview.errors?.length ? (
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-danger">
+              {csvPreview.errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          ) : null}
+          <FieldMappingPanel
+            title="CSV columns → cashflow"
+            description={
+              csvActiveField
+                ? `Selected: ${csvActiveField}. Click a column header above, or pick from the dropdown — Import uses this map.`
+                : "Pick a cashflow field, then click a column header (or use the dropdown)."
+            }
+            mappings={csvMappings}
+            headers={csvPreview.headers ?? []}
+            editable
+            activeField={csvActiveField}
+            onActiveFieldChange={setCsvActiveField}
+            onSourceChange={setCsvSource}
+            emptyHint="Choose a CSV and hit Preview mapping to see column → cashflow links."
+          />
+        </>
+      ) : (
+        <FieldMappingPanel
+          title="CSV columns → cashflow"
+          description="Shows file headers linked into cashflow — remap before Import"
+          mappings={[]}
+          emptyHint="Choose a CSV and hit Preview mapping to see column → cashflow links."
         />
-      ) : null}
-      <FieldMappingPanel
-        title="CSV columns → cashflow"
-        description="How this file’s headers connect into the forecast"
-        mappings={csvPreview?.mappings ?? []}
-        emptyHint="Choose a CSV and hit Preview mapping to see column → cashflow links."
-      />
+      )}
 
       <div className="my-4 border-t border-border" />
 

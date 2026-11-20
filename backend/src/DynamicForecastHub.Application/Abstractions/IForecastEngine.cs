@@ -133,6 +133,18 @@ public sealed record CashflowSheetDto(
     IReadOnlyList<CashflowRowDto> Rows,
     IReadOnlyList<CashflowContributorDto> Contributors);
 
+/// <summary>One figure that feeds a cashflow cell (Excel-style formula input).</summary>
+public sealed record CashflowFormulaInputDto(
+    string Label,
+    decimal Amount,
+    /// <summary>base | manual | actuals | row | setup | combined</summary>
+    string Role);
+
+/// <summary>Excel-style formula + source figures for one week cell.</summary>
+public sealed record CashflowCellFormulaDto(
+    string Formula,
+    IReadOnlyList<CashflowFormulaInputDto> Inputs);
+
 public sealed record CashflowRowDto(
     string CategoryKey,
     string Label,
@@ -140,7 +152,9 @@ public sealed record CashflowRowDto(
     bool IsPlaceholder,
     bool IsEditable,
     IReadOnlyList<decimal> WeekAmounts,
-    decimal Total);
+    decimal Total,
+    /// <summary>Per-week formula provenance (length 13). Empty for Basis.</summary>
+    IReadOnlyList<CashflowCellFormulaDto>? WeekFormulas = null);
 
 public sealed record CashflowContributorDto(
     string CategoryKey,

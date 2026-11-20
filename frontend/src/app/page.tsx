@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, ExecutiveDashboardDto, ForecastScenario } from "@/lib/api";
+import { api, ExecutiveDashboardDto } from "@/lib/api";
 import { LineageDrawer } from "@/components/lineage-drawer";
 import { DashboardWidgetGrid } from "@/components/dashboard-widget-grid";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
-import { ControlChip, ControlGroup, ViewControlsBar } from "@/components/view-controls";
 import { useOnDatasetCleared } from "@/lib/dataset-events";
 import {
   DashboardWidgetInstance,
@@ -18,8 +17,6 @@ import {
   loadPrefs,
   savePrefs,
 } from "@/lib/view-prefs";
-
-const SCENARIOS: ForecastScenario[] = ["Conservative", "Expected", "Growth"];
 
 export default function DashboardPage() {
   const [prefs, setPrefs] = useState<DashboardPrefs>(defaultDashboardPrefs);
@@ -40,10 +37,10 @@ export default function DashboardPage() {
     savePrefs(DASHBOARD_PREFS_KEY, normalized);
   }, []);
 
-  const load = useCallback((scenario: ForecastScenario) => {
+  const load = useCallback(() => {
     setLoading(true);
     return api
-      .dashboard(scenario)
+      .dashboard()
       .then(setData)
       .catch((e) => {
         setData(null);
@@ -55,15 +52,15 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!prefsReady) return;
     setError(null);
-    void load(prefs.scenario);
-  }, [prefsReady, prefs.scenario, load]);
+    void load();
+  }, [prefsReady, load]);
 
   useOnDatasetCleared(() => {
     setData(null);
     setLineage(null);
     setError(null);
     setLoading(true);
-    void load(prefs.scenario);
+    void load();
   });
 
   function setLayout(layout: DashboardWidgetInstance[]) {
@@ -76,22 +73,6 @@ export default function DashboardPage() {
         title="Executive Dashboard"
         description="Build your board — drag widgets, change calculations, add metrics like net, burn, and runway."
       />
-
-      <div className="mb-4">
-        <ViewControlsBar label="Scenario">
-          <ControlGroup label="View as">
-            {SCENARIOS.map((s) => (
-              <ControlChip
-                key={s}
-                active={prefs.scenario === s}
-                onClick={() => persist({ ...prefs, scenario: s })}
-              >
-                {s}
-              </ControlChip>
-            ))}
-          </ControlGroup>
-        </ViewControlsBar>
-      </div>
 
       {loading ? <LoadingState /> : null}
       {error ? <ErrorState message={error} /> : null}
@@ -108,7 +89,7 @@ export default function DashboardPage() {
         <DashboardWidgetGrid
           layout={prefs.layout}
           data={data}
-          scenario={prefs.scenario}
+          scenario="Expected"
           onChangeLayout={setLayout}
           onOpenLineage={(id) => setLineage({ type: "ForecastLine", id })}
         />
