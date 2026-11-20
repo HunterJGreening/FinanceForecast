@@ -12,6 +12,7 @@ public sealed class VarianceService(
     public async Task<VarianceSheetDto> GetAsync(CancellationToken cancellationToken = default)
     {
         var setup = await setupService.GetEntityAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var labels = SetupService.ParseLabels(setup.LineItemLabelsJson);
         var actuals = await actualsService.GetAsync(cancellationToken);
         var snaps = await snapshotService.GetAsync(cancellationToken);
@@ -63,20 +64,28 @@ public sealed class VarianceService(
         }
 
         var rows = new List<VarianceRowDto>();
-        var cust = VarReceipts("customer_receipts");
-        var other = VarReceipts("other_receipts");
-        rows.Add(Row("customer_receipts", CashflowLineItemCatalog.Label("customer_receipts", labels), "Inflow", cust));
-        rows.Add(Row("other_receipts", CashflowLineItemCatalog.Label("other_receipts", labels), "Inflow", other));
+        var receiptVars = new List<decimal?[]>();
+        foreach (var key in categories.ReceiptKeys)
+        {
+            var v = VarReceipts(key);
+            receiptVars.Add(v);
+            rows.Add(Row(key, categories.Label(key, labels), "Inflow", v));
+        }
 
-        var receiptsVar = SumPair(cust, other);
+        var receiptsVar = new decimal?[13];
+        for (var i = 0; i < 13; i++)
+        {
+            if (!actuals.WeekClosed[i]) continue;
+            receiptsVar[i] = receiptVars.Sum(p => p[i] ?? 0);
+        }
         rows.Add(Row("receipts_variance", "Receipts variance", "Total", receiptsVar));
 
         var payVars = new List<decimal?[]>();
-        foreach (var key in CashflowLineItemCatalog.PaymentKeys)
+        foreach (var key in categories.PaymentKeys)
         {
             var v = VarPayments(key);
             payVars.Add(v);
-            rows.Add(Row(key, CashflowLineItemCatalog.Label(key, labels), "Outflow", v));
+            rows.Add(Row(key, categories.Label(key, labels), "Outflow", v));
         }
 
         var paymentsVar = new decimal?[13];

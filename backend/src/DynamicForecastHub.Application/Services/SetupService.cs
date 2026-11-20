@@ -10,6 +10,8 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
 {
     private static readonly Guid SetupId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const string CustomLineItemsKey = "cashflow.custom_line_items";
+    private const string HiddenLineItemsKey = "cashflow.hidden_line_items";
 
     public async Task<ForecastSetup> GetEntityAsync(CancellationToken cancellationToken = default)
     {
@@ -70,6 +72,10 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
             setup.LineItemLabelsJson = JsonSerializer.Serialize(request.LineItemLabels, JsonOptions);
         if (request.StatementClosingBalance is decimal stmt)
             setup.StatementClosingBalance = stmt;
+        if (request.CustomLineItems is not null)
+            await SaveJsonSettingAsync(CustomLineItemsKey, request.CustomLineItems, cancellationToken);
+        if (request.HiddenLineItemKeys is not null)
+            await SaveJsonSettingAsync(HiddenLineItemsKey, request.HiddenLineItemKeys, cancellationToken);
 
         setup.UpdatedAt = DateTimeOffset.UtcNow;
 
@@ -118,6 +124,10 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
             bankDup,
             bankDiff);
 
+        var custom = await LoadCustomLineItemsAsync(cancellationToken);
+        var hidden = await LoadHiddenLineItemKeysAsync(cancellationToken);
+        var categories = CashflowLineItemCatalog.BuildSet(custom, hidden);
+
         return new ForecastSetupDto(
             setup.BusinessName,
             setup.Currency,
@@ -129,10 +139,62 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
             setup.ArLagDays,
             setup.ApLagDays,
             labels,
-            CashflowLineItemCatalog.Items,
+            categories.All,
             weeks,
             setup.StatementClosingBalance,
-            health);
+            health,
+            custom,
+            hidden);
+    }
+
+    public async Task<CashflowCategorySet> GetCategorySetAsync(CancellationToken cancellationToken = default)
+    {
+        var custom = await LoadCustomLineItemsAsync(cancellationToken);
+        var hidden = await LoadHiddenLineItemKeysAsync(cancellationToken);
+        return CashflowLineItemCatalog.BuildSet(custom, hidden);
+    }
+
+    private async Task<IReadOnlyList<CustomCashflowLineItemDto>> LoadCustomLineItemsAsync(
+        CancellationToken cancellationToken)
+    {
+        var row = await db.AppSettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Key == CustomLineItemsKey, cancellationToken);
+        if (row is null || string.IsNullOrWhiteSpace(row.Value))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<CustomCashflowLineItemDto>>(row.Value, JsonOptions) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> LoadHiddenLineItemKeysAsync(CancellationToken cancellationToken)
+    {
+        var row = await db.AppSettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Key == HiddenLineItemsKey, cancellationToken);
+        if (row is null || string.IsNullOrWhiteSpace(row.Value))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(row.Value, JsonOptions) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private async Task SaveJsonSettingAsync<T>(string key, T value, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(value, JsonOptions);
+        var row = await db.AppSettings.FirstOrDefaultAsync(s => s.Key == key, cancellationToken);
+        if (row is null)
+            db.AppSettings.Add(new AppSetting { Key = key, Value = json });
+        else
+            row.Value = json;
     }
 
     private async Task<(string? Ar, string? Ap)> BuildReconcileChecksAsync(

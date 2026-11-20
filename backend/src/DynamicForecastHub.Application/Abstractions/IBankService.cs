@@ -12,7 +12,7 @@ public interface IBankService
     Task<BankRuleDto> UpsertRuleAsync(UpsertBankRuleRequest request, string actor, CancellationToken cancellationToken = default);
     Task DeleteRuleAsync(Guid id, string actor, CancellationToken cancellationToken = default);
     Task EnsureDefaultRulesAsync(CancellationToken cancellationToken = default);
-    Task<(string CategoryKey, string Flags, int? WeekNumber)> CategoriseAsync(
+    Task<(string CategoryKey, string Flags, int? WeekNumber, int? RuleRow)> CategoriseAsync(
         Domain.Entities.BankTransaction tx,
         Domain.Entities.ForecastSetup setup,
         IReadOnlyList<Domain.Entities.BankCategorisationRule> rules);
@@ -54,7 +54,9 @@ public sealed record BankTransactionDto(
     string? Currency = null,
     decimal? OriginalAmount = null,
     decimal? FxRateToAud = null,
-    string? Source = null);
+    string? Source = null,
+    int? ExtractRow = null,
+    int? RuleRow = null);
 
 public sealed record UpsertBankRuleRequest(
     string Keyword,

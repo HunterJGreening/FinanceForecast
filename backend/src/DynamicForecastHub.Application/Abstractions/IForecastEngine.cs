@@ -150,4 +150,12 @@ public sealed record CashflowContributorDto(
     string InvoiceNumber,
     decimal Amount,
     Guid LineId,
-    bool HasAdjustment);
+    bool HasAdjustment,
+    DateOnly? InvoiceDate = null,
+    DateOnly? DueDate = null,
+    string? ReviewSide = null,
+    string? PartyExternalId = null,
+    string? Currency = null,
+    decimal? FxRateToAud = null,
+    int? DaysUntilDue = null,
+    int? DaysOutstanding = null);

@@ -16,6 +16,7 @@ public sealed class DataSourceConnectionService(
     private const string CsvArFileKey = "DataSource:CsvArFileName";
     private const string CsvApFileKey = "DataSource:CsvApFileName";
     private const string CsvAtKey = "DataSource:CsvConnectedAt";
+    private const string ExcelFileKey = "DataSource:ExcelFileName";
 
     public async Task<DataSourceStatusDto> GetStatusAsync(CancellationToken cancellationToken = default)
     {
@@ -69,6 +70,14 @@ public sealed class DataSourceConnectionService(
             .OrderByDescending(b => b.StartedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
+        var excelFile = map.GetValueOrDefault(ExcelFileKey);
+        if (string.IsNullOrWhiteSpace(excelFile)
+            && string.Equals(active, "ExcelUpload", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(legacyCsvFile))
+            excelFile = legacyCsvFile;
+
+        var bankCount = await db.BankTransactions.AsNoTracking().CountAsync(cancellationToken);
+
         return new DataSourceStatusDto(
             string.IsNullOrWhiteSpace(active) ? "None" : active,
             csvConnected,
@@ -82,7 +91,9 @@ public sealed class DataSourceConnectionService(
             bcConnected,
             string.IsNullOrWhiteSpace(bc.TenantId) ? null : bc.TenantId,
             string.IsNullOrWhiteSpace(bc.CompanyId) ? null : bc.CompanyId,
-            latest);
+            latest,
+            string.IsNullOrWhiteSpace(excelFile) ? null : excelFile,
+            bankCount);
     }
 
     public async Task MarkActiveAsync(
@@ -93,6 +104,12 @@ public sealed class DataSourceConnectionService(
         CancellationToken cancellationToken = default)
     {
         await Upsert(ActiveKey, source, cancellationToken);
+        if (string.Equals(source, "ExcelUpload", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(fileName))
+        {
+            await Upsert(ExcelFileKey, fileName, cancellationToken);
+        }
+
         if (string.Equals(source, "PaymentHistoryCsv", StringComparison.OrdinalIgnoreCase))
         {
             if (!string.IsNullOrWhiteSpace(fileName))

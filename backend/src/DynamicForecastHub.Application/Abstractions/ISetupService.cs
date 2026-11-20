@@ -5,6 +5,7 @@ public interface ISetupService
     Task<ForecastSetupDto> GetAsync(CancellationToken cancellationToken = default);
     Task<ForecastSetupDto> UpdateAsync(UpdateForecastSetupRequest request, string actor, CancellationToken cancellationToken = default);
     Task<Domain.Entities.ForecastSetup> GetEntityAsync(CancellationToken cancellationToken = default);
+    Task<CashflowCategorySet> GetCategorySetAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record UpdateForecastSetupRequest(
@@ -17,7 +18,9 @@ public sealed record UpdateForecastSetupRequest(
     int? ArLagDays = null,
     int? ApLagDays = null,
     IReadOnlyDictionary<string, string>? LineItemLabels = null,
-    decimal? StatementClosingBalance = null);
+    decimal? StatementClosingBalance = null,
+    IReadOnlyList<CustomCashflowLineItemDto>? CustomLineItems = null,
+    IReadOnlyList<string>? HiddenLineItemKeys = null);
 
 public sealed record ForecastSetupDto(
     string BusinessName,
@@ -33,7 +36,9 @@ public sealed record ForecastSetupDto(
     IReadOnlyList<CashflowLineItemDto> LineItems,
     IReadOnlyList<DateOnly> WeekCommencingDates,
     decimal? StatementClosingBalance,
-    SetupHealthDto Health);
+    SetupHealthDto Health,
+    IReadOnlyList<CustomCashflowLineItemDto> CustomLineItems,
+    IReadOnlyList<string> HiddenLineItemKeys);
 
 public sealed record SetupHealthDto(
     string Week1MondayCheck,

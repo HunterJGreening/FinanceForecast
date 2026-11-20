@@ -16,9 +16,10 @@ public sealed class RecurringService(IAppDbContext db, IAuditService audit, ISet
         await EnsureMigratedAsync(cancellationToken);
         await EnsureLegacyKeysRewrittenAsync(cancellationToken);
         var setup = await setupService.GetEntityAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var amounts = await ListAsync(cancellationToken);
         return new RecurringSheetDto(
-            CashflowLineItemCatalog.Items.Where(i => !i.BankOnly).ToList(),
+            categories.ForecastItems.ToList(),
             amounts.Select(a => new RecurringAmountDto(a.LineItemKey, a.WeekNumber, a.Amount)).ToList(),
             Enumerable.Range(1, 13).Select(setup.WeekCommencing).ToList());
     }
@@ -37,10 +38,11 @@ public sealed class RecurringService(IAppDbContext db, IAuditService audit, ISet
         SetRecurringRequest request, string actor, CancellationToken cancellationToken = default)
     {
         var key = CashflowLineItemCatalog.MigrateLegacyKey(request.LineItemKey);
-        var item = CashflowLineItemCatalog.Find(key)
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        var item = categories.Find(key)
             ?? throw new InvalidOperationException($"Unknown line item '{request.LineItemKey}'.");
-        if (item.BankOnly)
-            throw new InvalidOperationException("Ignore is bank-only and cannot be set on Recurring.");
+        if (item.BankOnly || item.Hidden)
+            throw new InvalidOperationException("That category cannot be set on Recurring.");
         if (request.Amount < 0)
             throw new InvalidOperationException("Amount cannot be negative.");
 
@@ -106,12 +108,13 @@ public sealed class RecurringService(IAppDbContext db, IAuditService audit, ISet
         CancellationToken cancellationToken = default)
     {
         var amounts = await ListAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var expenseLoad = ScenarioExpenseLoad(scenario);
         foreach (var amount in amounts)
         {
             if (amount.Amount <= 0) continue;
-            var item = CashflowLineItemCatalog.Find(amount.LineItemKey);
-            if (item is null || item.BankOnly) continue;
+            var item = categories.Find(amount.LineItemKey);
+            if (item is null || item.BankOnly || item.Hidden) continue;
 
             var scaled = Math.Round(
                 amount.Amount * (item.Flow == ForecastFlow.Outflow ? expenseLoad : 1m), 2);
@@ -125,6 +128,7 @@ public sealed class RecurringService(IAppDbContext db, IAuditService audit, ISet
         if (run is null) return;
 
         var setup = await setupService.GetEntityAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var invoice = CashflowLineItemCatalog.InvoiceNumber(lineItemKey);
         var existing = await db.ForecastLines
             .Where(l => l.ForecastRunId == run.Id && l.InvoiceNumber == invoice)
@@ -135,8 +139,8 @@ public sealed class RecurringService(IAppDbContext db, IAuditService audit, ISet
         var amounts = await db.RecurringAmounts.AsNoTracking()
             .Where(a => a.LineItemKey == lineItemKey)
             .ToListAsync(cancellationToken);
-        var item = CashflowLineItemCatalog.Find(lineItemKey);
-        if (item is null) return;
+        var item = categories.Find(lineItemKey);
+        if (item is null || item.Hidden) return;
 
         foreach (var scenario in Enum.GetValues<ForecastScenario>())
         {

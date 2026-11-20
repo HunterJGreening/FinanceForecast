@@ -5,7 +5,7 @@ import { api, ColumnConfigColumnDto } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
 
-type Side = "ar" | "ap";
+type Side = "ar" | "ap" | "bank";
 
 export default function EditColumnsPage() {
   const [side, setSide] = useState<Side>("ar");
@@ -69,7 +69,7 @@ export default function EditColumnsPage() {
     <div className="mx-auto max-w-4xl px-4 py-6">
       <PageHeader
         title="Edit Columns"
-        description="Excel-table style import mappings when auto-detect fails. Add, rename, disable, reorder — changes persist."
+        description="Rename and map headers for AR, AP, and Bank Transactions. Source header helps CSV/Excel auto-detect; changes persist."
         actions={
           <Button disabled={busy} onClick={() => void save()}>
             Save
@@ -78,12 +78,15 @@ export default function EditColumnsPage() {
       />
       {error ? <ErrorState message={error} /> : null}
 
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <Button variant={side === "ar" ? "primary" : "secondary"} onClick={() => setSide("ar")}>
           AR columns
         </Button>
         <Button variant={side === "ap" ? "primary" : "secondary"} onClick={() => setSide("ap")}>
           AP columns
+        </Button>
+        <Button variant={side === "bank" ? "primary" : "secondary"} onClick={() => setSide("bank")}>
+          Bank columns
         </Button>
         <Button variant="secondary" onClick={addColumn}>
           Add column

@@ -9,6 +9,7 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
     {
         await bankService.EnsureDefaultRulesAsync(cancellationToken);
         var setup = await setupService.GetEntityAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var labels = SetupService.ParseLabels(setup.LineItemLabelsJson);
         var rules = await db.BankCategorisationRules.AsNoTracking()
             .OrderBy(r => r.SortOrder).ToListAsync(cancellationToken);
@@ -18,8 +19,8 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
         var weeks = Enumerable.Range(1, 13).Select(setup.WeekCommencing).ToList();
 
         // Accumulate signed bank amounts by week × category (Ignore excluded from totals later)
-        var byCatWeek = new Dictionary<string, decimal[]>();
-        foreach (var key in CashflowLineItemCatalog.ForecastKeys)
+        var byCatWeek = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in categories.ForecastKeys)
             byCatWeek[key] = new decimal[13];
 
         var openWeekNet = new decimal?[13];
@@ -27,7 +28,7 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
 
         foreach (var tx in txs)
         {
-            var (key, _, week) = await bankService.CategoriseAsync(tx, setup, rules);
+            var (key, _, week, _) = await bankService.CategoriseAsync(tx, setup, rules);
             if (week is null or < 1 or > 13) continue;
             var idx = week.Value - 1;
 
@@ -44,7 +45,8 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
 
         decimal?[] AmountsFor(string key, bool isPayment)
         {
-            var src = byCatWeek[key];
+            if (!byCatWeek.TryGetValue(key, out var src))
+                src = new decimal[13];
             var result = new decimal?[13];
             for (var i = 0; i < 13; i++)
             {
@@ -67,8 +69,8 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
         {
             if (!weekClosed[i]) continue;
             opening[i] = i == 0 ? setup.OpeningCash : closing[i - 1];
-            var receipts = CashflowLineItemCatalog.ReceiptKeys.Sum(k => AmountsFor(k, false)[i] ?? 0);
-            var payments = CashflowLineItemCatalog.PaymentKeys.Sum(k => AmountsFor(k, true)[i] ?? 0);
+            var receipts = categories.ReceiptKeys.Sum(k => AmountsFor(k, false)[i] ?? 0);
+            var payments = categories.PaymentKeys.Sum(k => AmountsFor(k, true)[i] ?? 0);
             totalReceipts[i] = receipts;
             totalPayments[i] = payments;
             net[i] = receipts - payments;
@@ -79,14 +81,15 @@ public sealed class ActualsService(IAppDbContext db, ISetupService setupService,
 
         rows.Add(new ActualsRowDto("opening", "Opening cash", "Opening", opening,
             opening.Where(a => a.HasValue).Sum(a => a!.Value)));
-        rows.Add(new ActualsRowDto("customer_receipts", CashflowLineItemCatalog.Label("customer_receipts", labels), "Inflow",
-            AmountsFor("customer_receipts", false), Sum(AmountsFor("customer_receipts", false))));
-        rows.Add(new ActualsRowDto("other_receipts", CashflowLineItemCatalog.Label("other_receipts", labels), "Inflow",
-            AmountsFor("other_receipts", false), Sum(AmountsFor("other_receipts", false))));
-        rows.Add(new ActualsRowDto("total_receipts", "Total receipts", "Total", totalReceipts, Sum(totalReceipts)));
-        foreach (var key in CashflowLineItemCatalog.PaymentKeys)
+        foreach (var key in categories.ReceiptKeys)
         {
-            rows.Add(new ActualsRowDto(key, CashflowLineItemCatalog.Label(key, labels), "Outflow",
+            rows.Add(new ActualsRowDto(key, categories.Label(key, labels), "Inflow",
+                AmountsFor(key, false), Sum(AmountsFor(key, false))));
+        }
+        rows.Add(new ActualsRowDto("total_receipts", "Total receipts", "Total", totalReceipts, Sum(totalReceipts)));
+        foreach (var key in categories.PaymentKeys)
+        {
+            rows.Add(new ActualsRowDto(key, categories.Label(key, labels), "Outflow",
                 AmountsFor(key, true), Sum(AmountsFor(key, true))));
         }
         rows.Add(new ActualsRowDto("total_payments", "Total payments", "Total", totalPayments, Sum(totalPayments)));

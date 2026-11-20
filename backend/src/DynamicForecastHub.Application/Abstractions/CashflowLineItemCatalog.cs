@@ -6,7 +6,7 @@ namespace DynamicForecastHub.Application.Abstractions;
 /// Excel Setup line items for workbook 13-week-cashflow-forecast_v2.2_AP_FX
 /// (Setup!A21:A35).
 /// </summary>
-public static class CashflowLineItemCatalog
+public static partial class CashflowLineItemCatalog
 {
     public const string InvoicePrefix = "REC-";
 
@@ -128,4 +128,88 @@ public sealed record CashflowLineItemDto(
     string DefaultLabel,
     ForecastFlow Flow,
     string Type,
-    bool BankOnly);
+    bool BankOnly,
+    bool IsCustom = false,
+    bool Hidden = false);
+
+/// <summary>User-defined forecast category (persisted in setup/AppSettings).</summary>
+public sealed record CustomCashflowLineItemDto(
+    string Key,
+    string Label,
+    ForecastFlow Flow);
+
+/// <summary>Effective catalogue after custom adds + hidden defaults.</summary>
+public sealed class CashflowCategorySet
+{
+    public CashflowCategorySet(IReadOnlyList<CashflowLineItemDto> items)
+    {
+        All = items;
+        ForecastItems = items.Where(i => !i.BankOnly && !i.Hidden).ToList();
+        ForecastKeys = ForecastItems.Select(i => i.Key).ToList();
+        ReceiptKeys = ForecastItems.Where(i => i.Flow == ForecastFlow.Inflow).Select(i => i.Key).ToList();
+        PaymentKeys = ForecastItems.Where(i => i.Flow == ForecastFlow.Outflow).Select(i => i.Key).ToList();
+    }
+
+    public IReadOnlyList<CashflowLineItemDto> All { get; }
+    public IReadOnlyList<CashflowLineItemDto> ForecastItems { get; }
+    public IReadOnlyList<string> ForecastKeys { get; }
+    public IReadOnlyList<string> ReceiptKeys { get; }
+    public IReadOnlyList<string> PaymentKeys { get; }
+
+    public CashflowLineItemDto? Find(string key)
+    {
+        var normalized = CashflowLineItemCatalog.MigrateLegacyKey(key);
+        return All.FirstOrDefault(i => i.Key.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public string Label(string key, IReadOnlyDictionary<string, string>? overrides = null)
+    {
+        var normalized = CashflowLineItemCatalog.MigrateLegacyKey(key);
+        if (overrides is not null && overrides.TryGetValue(normalized, out var custom) && !string.IsNullOrWhiteSpace(custom))
+            return custom;
+        if (Find(normalized) is { } item)
+            return item.DefaultLabel;
+        return CashflowLineItemCatalog.Label(key, overrides);
+    }
+}
+
+public static partial class CashflowLineItemCatalog
+{
+    public static CashflowCategorySet BuildSet(
+        IEnumerable<CustomCashflowLineItemDto>? custom = null,
+        IEnumerable<string>? hiddenKeys = null)
+    {
+        var hidden = new HashSet<string>(
+            (hiddenKeys ?? []).Select(MigrateLegacyKey),
+            StringComparer.OrdinalIgnoreCase);
+
+        var list = new List<CashflowLineItemDto>();
+        foreach (var item in Items)
+        {
+            list.Add(item with { Hidden = !item.BankOnly && hidden.Contains(item.Key) });
+        }
+
+        foreach (var c in custom ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(c.Key) || string.IsNullOrWhiteSpace(c.Label)) continue;
+            var key = MigrateLegacyKey(c.Key);
+            if (string.IsNullOrWhiteSpace(key) || key is "ignore" or "opening" or "closing" or "net"
+                or "total_receipts" or "total_payments" or "basis")
+                continue;
+            if (list.Any(i => i.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var flow = c.Flow is ForecastFlow.Inflow ? ForecastFlow.Inflow : ForecastFlow.Outflow;
+            list.Add(new CashflowLineItemDto(
+                key,
+                c.Label.Trim(),
+                flow,
+                flow == ForecastFlow.Inflow ? "Receipt" : "Payment",
+                BankOnly: false,
+                IsCustom: true,
+                Hidden: hidden.Contains(key)));
+        }
+
+        return new CashflowCategorySet(list);
+    }
+}

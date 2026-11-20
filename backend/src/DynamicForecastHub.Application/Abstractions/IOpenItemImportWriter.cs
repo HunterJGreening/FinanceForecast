@@ -185,7 +185,9 @@ public sealed record DataSourceStatusDto(
     bool BcConnected,
     string? BcTenantId,
     string? BcCompanyId,
-    ImportBatch? LatestBatch);
+    ImportBatch? LatestBatch,
+    string? ExcelFileName = null,
+    int BankTransactionCount = 0);
 
 public interface IBusinessCentralSettingsStore
 {

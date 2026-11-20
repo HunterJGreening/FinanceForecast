@@ -1,11 +1,39 @@
-# Workbook v2.2_AP_FX ↔ Application parity
+# Dynamic Forecast Hub — Guide
 
 **Workbook:** `13-week-cashflow-forecast_v2.2_AP_FX.xlsx`  
-**Stance:** This document is the living map from Phase 0 reverse-engineering to the implemented hub. Raw sheet dumps: `.cursor/workbook_analysis/`.
+**Model:** Single Expected forecast (no scenarios).  
+**This file is the only living product doc.** Edit this file; do not add parallel guides.
+
+Raw sheet dumps (if needed): `.cursor/workbook_analysis/`.  
+Normative rules: [`RULES.txt`](RULES.txt).
 
 ---
 
-## 1. Architecture summary
+## 1. Weekly loop (how to use it)
+
+1. **Setup** — Week 1 Monday, opening cash, buffer, AR lag **7** / AP lag **45**, FX rates.
+2. **Data ribbon** (under the nav) — Refresh BC / Import AR·AP / Run forecast.
+3. **Edit Columns** (More → System) — Persist Excel header maps when auto-detect fails.
+4. **Manual Adjustments** — Typed planned cash grid + one-off log (both feed Adjusted Forecast A).
+5. **Run forecast** — Also auto-runs after imports and after AR/AP overrides.
+6. **Cashflow** — Adjusted Forecast A and Rolling Forecast B only. Drag invoices; destination week column highlights. No scenarios, no totals column.
+7. **Bank → Actuals → Snapshots / Variance**.
+8. **AR / AP Review** — Full grids; Include/Exclude or Pay/Hold and cash dates rebuild the forecast immediately. Use **AR/AP Pivot Table** on each page; country colour chips.
+
+### Opening cash
+
+W1 opening = Setup. Later weeks = prior closing (workbook rollforward). Rising opening week-to-week means positive net, not a duplicated Setup balance.
+
+### Forecast layers (UI)
+
+| UI label | Meaning |
+| --- | --- |
+| Adjusted Forecast A | AR/AP + planned cash + active adjustment log |
+| Rolling Forecast B | Bank Actuals for closed weeks, else A |
+
+---
+
+## 2. Architecture (workbook ↔ app)
 
 | Workbook sheet | App surface | Notes |
 | --- | --- | --- |
@@ -24,7 +52,7 @@
 
 ---
 
-## 2. Line-item catalogue
+## 3. Line-item catalogue
 
 | Setup label | Key | Flow |
 | --- | --- | --- |
@@ -48,7 +76,7 @@ Legacy remap (`CashflowLineItemCatalog.MigrateLegacyKey`): `suppliers`→`vendor
 
 ---
 
-## 3. Calculation map (workbook → code)
+## 4. Calculation map (workbook → code)
 
 ### Calendar / cash week
 
@@ -101,7 +129,7 @@ Legacy remap (`CashflowLineItemCatalog.MigrateLegacyKey`): `suppliers`→`vendor
 
 ---
 
-## 4. Layer semantics (critical)
+## 5. Layer semantics (critical)
 
 **Workbook:** A is formula-only from AR/AP; B is the yellow typed grid; there is **no** Recurring sheet.
 
@@ -111,11 +139,13 @@ Legacy remap (`CashflowLineItemCatalog.MigrateLegacyKey`): `suppliers`→`vendor
 - Cashflow **recurring** layer = Block B helper.
 - **adjusted/rolling** = A + Recurring + Active manual adjustments.
 
-Docs and UI labels say “Planned cash (Block B)” to avoid claiming Recurring is Excel Base A.
+UI labels say “Planned cash (Block B)” so Recurring is not mistaken for Excel Base A.
+
+In the product UI, **Adjusted Forecast A** ≈ workbook C (A+B), and **Rolling Forecast B** ≈ workbook D.
 
 ---
 
-## 5. API surface added/extended for v2.2
+## 6. API surface (v2.2)
 
 | Endpoint | Role |
 | --- | --- |
@@ -132,7 +162,7 @@ Migration: `WorkbookV22ApFxParity` (FxRates, SupplierCurrencyRules, AP/Bank FX c
 
 ---
 
-## 6. Remaining Excel-only / deferred
+## 7. Remaining Excel-only / deferred
 
 - Frankfurter live FX macro (`UpdateFXRates`) — rates are manual/seeded; optional fetch not required for parity of stored rates.
 - Pivot Detail1/Detail2 drill tables.
@@ -141,12 +171,12 @@ Migration: `WorkbookV22ApFxParity` (FxRates, SupplierCurrencyRules, AP/Bank FX c
 
 ---
 
-## 7. Validation checklist (manual)
+## 8. Validation checklist (manual)
 
-1. Setup AP lag shows **45**; Monday check OK.  
-2. Cashflow grid shows **14** forecast lines (+ Ignore bank-only).  
-3. Foreign AP bill → currency + Outstanding AUD on AP Review and in Base A.  
-4. Bank Extract CR USD converts with rate table; recon widget updates.  
-5. Layer A has no planned-cash amounts; planned cash appears on Recurring layer and in C/D.  
-6. Variance shows Live/Locked basis and % row for closed weeks.  
+1. Setup AP lag shows **45**; Monday check OK.
+2. Cashflow grid shows **14** forecast lines (+ Ignore bank-only).
+3. Foreign AP bill → currency + Outstanding AUD on AP Review and in Base A.
+4. Bank Extract CR USD converts with rate table; recon widget updates.
+5. Layer A has no planned-cash amounts; planned cash appears on Recurring layer and in C/D.
+6. Variance shows Live/Locked basis and % row for closed weeks.
 7. AR and AP pivots both load.

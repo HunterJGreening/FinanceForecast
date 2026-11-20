@@ -24,9 +24,9 @@ export default {
         danger: "var(--danger)",
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "Segoe UI", "sans-serif"],
-        display: ["var(--font-cormorant)", "Georgia", "serif"],
-        mono: ["var(--font-geist-mono)", "ui-monospace", "monospace"],
+        sans: ["Arial", "Helvetica", "sans-serif"],
+        display: ["Arial", "Helvetica", "sans-serif"],
+        mono: ["Arial", "Helvetica", "sans-serif"],
       },
       boxShadow: {
         panel:

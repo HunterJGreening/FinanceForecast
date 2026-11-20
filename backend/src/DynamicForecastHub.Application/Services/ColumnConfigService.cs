@@ -37,6 +37,31 @@ public sealed class ColumnConfigService(IAppDbContext db, IAuditService audit) :
         Col("country", "Country", "Country", 9),
     ];
 
+    /// <summary>Bank Transactions grid + Bank Extract CSV header map.</summary>
+    private static readonly IReadOnlyList<ColumnConfigColumnDto> DefaultBank =
+    [
+        Col("date", "Date", "Date", 0),
+        Col("description", "Description", "Description", 1),
+        Col("amount", "Amount", "Amount (AUD, +in / -out)", 2),
+        Col("reference", "Reference", "Reference", 3),
+        Col("categoryOverride", "CategoryOverride", "Category override", 4),
+        Col("ruleRow", "RuleRow", "Rule row", 5),
+        Col("finalCategory", "FinalCategory", "Final category", 6),
+        Col("weekNumber", "WeekNumber", "Week #", 7),
+        Col("source", "Source", "Source", 8),
+        Col("flags", "Flags", "Flags", 9),
+        Col("account", "Account", "Account", 10),
+        Col("currency", "Currency", "Currency", 11),
+        Col("originalAmount", "OriginalAmount", "Original amount (+in / -out)", 12),
+        Col("fxRateToAud", "FxRateToAud", "FX rate to AUD", 13),
+        Col("extractRow", "ExtractRow", "Extract row", 14),
+        // Extract CSV source-field aliases (used when mapping file headers)
+        Col("narrative", "Narrative", "Narrative", 15),
+        Col("absoluteAmount", "AbsoluteAmount", "AbsoluteAmount", 16),
+        Col("transactionIndicator", "TransactionIndicator", "CR|DR", 17),
+        Col("fxRate", "FxRate", "FxRate", 18),
+    ];
+
     public async Task<ColumnConfigSheetDto> GetAsync(string side, CancellationToken cancellationToken = default)
     {
         var normalized = Normalize(side);
@@ -88,13 +113,26 @@ public sealed class ColumnConfigService(IAppDbContext db, IAuditService audit) :
         return new ColumnConfigSheetDto(normalized, columns);
     }
 
-    private static string Normalize(string side) =>
-        side.Trim().Equals("ap", StringComparison.OrdinalIgnoreCase) ? "ap" : "ar";
+    private static string Normalize(string side)
+    {
+        var s = side.Trim().ToLowerInvariant();
+        return s switch
+        {
+            "ap" => "ap",
+            "bank" => "bank",
+            _ => "ar",
+        };
+    }
 
     private static string Key(string side) => $"column_config.{side}";
 
     private static IReadOnlyList<ColumnConfigColumnDto> Defaults(string side) =>
-        side == "ap" ? DefaultAp : DefaultAr;
+        side switch
+        {
+            "ap" => DefaultAp,
+            "bank" => DefaultBank,
+            _ => DefaultAr,
+        };
 
     private static ColumnConfigColumnDto Col(string id, string target, string display, int order) =>
         new(id, target, display, null, true, order);

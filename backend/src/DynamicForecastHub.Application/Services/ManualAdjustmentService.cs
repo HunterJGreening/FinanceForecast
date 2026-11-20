@@ -21,7 +21,8 @@ public sealed class ManualAdjustmentService(IAppDbContext db, IAuditService audi
         CreateManualAdjustmentRequest request, string actor, CancellationToken cancellationToken = default)
     {
         var key = CashflowLineItemCatalog.MigrateLegacyKey(request.LineItemKey);
-        if (CashflowLineItemCatalog.Find(key) is null || key == "ignore")
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        if (categories.Find(key) is not { BankOnly: false, Hidden: false } || key == "ignore")
             throw new InvalidOperationException($"Unknown line item '{request.LineItemKey}'.");
         if (request.WeekNumber is < 1 or > 13)
             throw new InvalidOperationException("Week must be between 1 and 13.");
@@ -110,7 +111,7 @@ public sealed class ManualAdjustmentService(IAppDbContext db, IAuditService audi
     public async Task<NamedManualLineDto> CreateNamedLineAsync(
         CreateNamedManualLineRequest request, string actor, CancellationToken cancellationToken = default)
     {
-        var key = NormalizeLineKey(request.LineItemKey);
+        var key = await NormalizeLineKeyAsync(request.LineItemKey, cancellationToken);
         var name = NormalizeName(request.Name);
 
         var existing = await db.ManualAdjustments.AsNoTracking()
@@ -143,7 +144,7 @@ public sealed class ManualAdjustmentService(IAppDbContext db, IAuditService audi
     public async Task<NamedManualLineDto> UpsertNamedCellAsync(
         UpsertNamedManualCellRequest request, string actor, CancellationToken cancellationToken = default)
     {
-        var key = NormalizeLineKey(request.LineItemKey);
+        var key = await NormalizeLineKeyAsync(request.LineItemKey, cancellationToken);
         var name = NormalizeName(request.Name);
         if (request.WeekNumber is < 1 or > 13)
             throw new InvalidOperationException("Week must be between 1 and 13.");
@@ -212,7 +213,7 @@ public sealed class ManualAdjustmentService(IAppDbContext db, IAuditService audi
     public async Task RemoveNamedLineAsync(
         string lineItemKey, string name, string actor, CancellationToken cancellationToken = default)
     {
-        var key = NormalizeLineKey(lineItemKey);
+        var key = await NormalizeLineKeyAsync(lineItemKey, cancellationToken);
         var n = NormalizeName(name);
         var rows = await db.ManualAdjustments
             .Where(a => a.Status == "Active" && a.LineItemKey == key && a.Reason == n)
@@ -241,10 +242,11 @@ public sealed class ManualAdjustmentService(IAppDbContext db, IAuditService audi
         return new NamedManualLineDto(key, name, amounts, amounts.Sum());
     }
 
-    private static string NormalizeLineKey(string lineItemKey)
+    private async Task<string> NormalizeLineKeyAsync(string lineItemKey, CancellationToken cancellationToken)
     {
         var key = CashflowLineItemCatalog.MigrateLegacyKey(lineItemKey);
-        if (CashflowLineItemCatalog.Find(key) is null || key == "ignore")
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        if (categories.Find(key) is not { BankOnly: false, Hidden: false } || key == "ignore")
             throw new InvalidOperationException($"Unknown line item '{lineItemKey}'.");
         return key;
     }

@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
 import {
   api,
   ArOpenItem,
   CASHFLOW_LINE_KEYS,
   CASHFLOW_LINE_LABELS,
 } from "@/lib/api";
-import { countryChipClass, countryLabel } from "@/lib/country";
+import { countryLabel } from "@/lib/country";
 import { cn, formatAud, formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
@@ -23,6 +25,10 @@ function toDateInput(value?: string | null) {
 }
 
 export default function ArPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const focusInvoice = searchParams.get("invoice")?.trim() ?? "";
   const [items, setItems] = useState<ArOpenItem[]>([]);
   const [selected, setSelected] = useState<ArOpenItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,19 +38,52 @@ export default function ArPage() {
   const [groupMode, setGroupMode] = useState<GroupMode>("customer");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
+  function clearInvoiceFocusFromUrl() {
+    if (!focusInvoice) return;
+    router.replace(pathname, { scroll: false });
+  }
+
+  function clearSelection() {
+    setSelected(null);
+    clearInvoiceFocusFromUrl();
+  }
+
+  function selectRow(item: ArOpenItem) {
+    if (selected?.id === item.id) {
+      clearSelection();
+      return;
+    }
+    setSelected(item);
+    if (
+      focusInvoice &&
+      item.invoiceNumber.toLowerCase() !== focusInvoice.toLowerCase()
+    ) {
+      clearInvoiceFocusFromUrl();
+    }
+  }
+
   const load = () =>
     api
       .listAr()
       .then((data) => {
         setItems(data);
-        setSelected((prev) => data.find((x) => x.id === prev?.id) ?? data[0] ?? null);
+        const focused = focusInvoice
+          ? data.find((x) => x.invoiceNumber.toLowerCase() === focusInvoice.toLowerCase())
+          : null;
+        setSelected((prev) => {
+          if (focused) return focused;
+          if (prev && data.some((x) => x.id === prev.id)) return prev;
+          // Don't auto-pick a row when arriving from cashflow focus that didn't match.
+          return focusInvoice ? null : (data[0] ?? null);
+        });
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusInvoice]);
 
   useOnDatasetCleared(() => {
     setItems([]);
@@ -82,6 +121,34 @@ export default function ArPage() {
     }
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
   }, [items, groupMode]);
+
+  const focusKey = focusInvoice.toLowerCase();
+
+  // Keep the focused invoice's group open and scroll the row into view.
+  useEffect(() => {
+    if (!focusKey || items.length === 0) return;
+    const focused = items.find((x) => x.invoiceNumber.toLowerCase() === focusKey);
+    if (!focused) return;
+
+    const group = groups.find((g) =>
+      g.items.some((x) => x.invoiceNumber.toLowerCase() === focusKey),
+    );
+    if (group) {
+      setCollapsed((prev) => {
+        if (!prev.has(group.key)) return prev;
+        const next = new Set(prev);
+        next.delete(group.key);
+        return next;
+      });
+    }
+
+    const id = window.setTimeout(() => {
+      document
+        .getElementById(`ar-invoice-${focused.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    return () => window.clearTimeout(id);
+  }, [focusKey, items, groups]);
 
   async function saveOverride(patch: {
     expectedReceiptDate?: string | null;
@@ -134,6 +201,14 @@ export default function ArPage() {
           </Link>
         }
       />
+      {focusInvoice ? (
+        <Panel className="mb-3 border-accent/40 bg-accent-soft/40 px-3 py-2 text-sm">
+          Opened from cashflow · focused invoice <span className="font-medium">{focusInvoice}</span>
+          {selected?.customerName ? (
+            <span className="text-muted"> · {selected.customerName}</span>
+          ) : null}
+        </Panel>
+      ) : null}
       {error ? (
         <div className="mb-4">
           <ErrorState message={error} />
@@ -166,7 +241,7 @@ export default function ArPage() {
                 </Button>
               ))}
             </div>
-            <div className="scroll-x-touch">
+            <div className="scroll-x-touch" onClick={clearSelection}>
               <table className="w-full min-w-[1100px] text-left text-xs">
                 <thead className="bg-surface text-[10px] uppercase tracking-wide text-muted">
                   <tr>
@@ -197,7 +272,10 @@ export default function ArPage() {
                               <button
                                 type="button"
                                 className="flex w-full items-center justify-between gap-2 text-left"
-                                onClick={() => toggleGroup(group.key)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleGroup(group.key);
+                                }}
                               >
                                 <span className="font-medium">{group.label}</span>
                                 <span className="text-muted">
@@ -215,26 +293,28 @@ export default function ArPage() {
                           </tr>
                         ) : null}
                         {!isCollapsed
-                          ? group.items.map((item) => (
+                          ? group.items.map((item) => {
+                              const isFocus =
+                                !!focusKey &&
+                                item.invoiceNumber.toLowerCase() === focusKey;
+                              return (
                               <tr
                                 key={item.id}
+                                id={`ar-invoice-${item.id}`}
                                 className={cn(
                                   "cursor-pointer border-t border-border hover:bg-accent-soft/40",
                                   selected?.id === item.id && "bg-accent-soft/50",
+                                  isFocus &&
+                                    "bg-accent-soft ring-2 ring-inset ring-accent shadow-[inset_3px_0_0_0_var(--accent)]",
                                   item.includeStatus === "Exclude" && "opacity-60",
                                 )}
-                                onClick={() => setSelected(item)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  selectRow(item);
+                                }}
                               >
-                                <td className="px-2 py-2">
-                                  <span
-                                    className={cn(
-                                      "inline-flex max-w-[10rem] truncate rounded px-1.5 py-0.5",
-                                      countryChipClass(item.country),
-                                    )}
-                                    title={countryLabel(item.country)}
-                                  >
-                                    {item.customerName || "—"}
-                                  </span>
+                                <td className="max-w-[12rem] truncate px-2 py-2" title={item.customerName || undefined}>
+                                  {item.customerName || "—"}
                                 </td>
                                 <td className="px-2 py-2 font-medium">{item.invoiceNumber}</td>
                                 <td className="px-2 py-2 whitespace-nowrap">
@@ -268,7 +348,8 @@ export default function ArPage() {
                                 </td>
                                 <td className="px-2 py-2">{item.inForecast ? "Yes" : "No"}</td>
                               </tr>
-                            ))
+                              );
+                            })
                           : null}
                       </Fragment>
                     );
@@ -278,12 +359,68 @@ export default function ArPage() {
             </div>
           </Panel>
 
-          <Panel className="p-5">
+          <Panel className="self-start p-5 lg:sticky lg:top-4">
             {selected ? (
               <>
                 <p className="text-xs uppercase tracking-[0.12em] text-muted">Override cashflow</p>
                 <h2 className="mt-1 font-display text-xl font-semibold">{selected.invoiceNumber}</h2>
                 <p className="text-sm text-muted">{selected.customerName || "—"}</p>
+
+                <dl className="mt-4 space-y-2 border-b border-border pb-3 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Customer ID</dt>
+                    <dd className="truncate text-right">{selected.customerExternalId || "—"}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Country</dt>
+                    <dd>{countryLabel(selected.country)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Invoice date</dt>
+                    <dd>{formatDate(selected.invoiceDate)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Due date</dt>
+                    <dd>{formatDate(selected.dueDate)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Invoice amount</dt>
+                    <dd className="font-mono">{formatAud(selected.amount)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Outstanding</dt>
+                    <dd className="font-mono">{formatAud(selected.remainingAmount)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Currency</dt>
+                    <dd>{selected.currency ?? "AUD"}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">FX → AUD</dt>
+                    <dd>
+                      {selected.fxRateToAud != null ? selected.fxRateToAud.toFixed(4) : "—"}
+                      {selected.fxStatus ? ` · ${selected.fxStatus}` : ""}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Outstanding AUD</dt>
+                    <dd className="font-mono">
+                      {formatAud(selected.outstandingAud ?? selected.remainingAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Days outstanding</dt>
+                    <dd>{selected.daysOutstanding}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Days until due</dt>
+                    <dd>{selected.daysUntilDue}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Review</dt>
+                    <dd>{selected.reviewStatus}</dd>
+                  </div>
+                </dl>
 
                 <div className="mt-4 space-y-3 text-sm">
                   <label className="block">

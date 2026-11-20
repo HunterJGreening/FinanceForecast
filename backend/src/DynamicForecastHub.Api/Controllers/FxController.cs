@@ -56,4 +56,18 @@ public sealed class FxController(IFxService fx) : ControllerBase
         await fx.RefreshApFxAsync(User.Identity?.Name ?? "unknown", ct);
         return Ok(new { status = "ok" });
     }
+
+    [HttpPost("refresh-ar")]
+    public async Task<IActionResult> RefreshAr(CancellationToken ct)
+    {
+        await fx.RefreshArFxAsync(User.Identity?.Name ?? "unknown", ct);
+        return Ok(new { status = "ok" });
+    }
+
+    [HttpPost("refresh-all")]
+    public async Task<IActionResult> RefreshAll(CancellationToken ct)
+    {
+        await fx.RefreshAllOpenItemFxAsync(User.Identity?.Name ?? "unknown", ct);
+        return Ok(new { status = "ok" });
+    }
 }

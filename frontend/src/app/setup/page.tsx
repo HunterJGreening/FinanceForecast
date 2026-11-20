@@ -85,7 +85,7 @@ export default function SetupPage() {
         rateToAud: Number(rateForm.rateToAud),
         sourceNote: "Manual Setup",
       });
-      await api.refreshApFx();
+      await api.refreshAllFx();
       await api.runForecast();
       notifyForecastRun();
       await load();
@@ -171,8 +171,8 @@ export default function SetupPage() {
       <Panel className="mb-6 p-4">
         <h2 className="mb-3 font-display text-lg font-semibold">FX rates (to AUD)</h2>
         <p className="mb-3 text-sm text-muted">
-          Used for foreign AP Outstanding AUD and Bank Extract multi-currency. Saving a rate also
-          refreshes AP FX.
+          Used for foreign AR/AP Outstanding AUD and Bank Extract multi-currency. Saving a rate
+          refreshes AR and AP FX, then rebuilds the forecast.
         </p>
         <div className="mb-3 flex flex-wrap gap-2">
           <input

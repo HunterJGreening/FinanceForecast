@@ -206,6 +206,14 @@ export interface CashflowContributorDto {
   amount: number;
   lineId: string;
   hasAdjustment: boolean;
+  invoiceDate?: string | null;
+  dueDate?: string | null;
+  reviewSide?: "ar" | "ap" | string | null;
+  partyExternalId?: string | null;
+  currency?: string | null;
+  fxRateToAud?: number | null;
+  daysUntilDue?: number | null;
+  daysOutstanding?: number | null;
 }
 
 export interface CashflowSheetDto {
@@ -592,9 +600,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  getColumnConfig: (side: "ar" | "ap") =>
+  getColumnConfig: (side: "ar" | "ap" | "bank") =>
     request<ColumnConfigSheetDto>(`/api/column-config/${side}`),
-  saveColumnConfig: (side: "ar" | "ap", columns: ColumnConfigColumnDto[]) =>
+  saveColumnConfig: (side: "ar" | "ap" | "bank", columns: ColumnConfigColumnDto[]) =>
     request<ColumnConfigSheetDto>(`/api/column-config/${side}`, {
       method: "PUT",
       body: JSON.stringify({ columns }),
@@ -644,6 +652,8 @@ export const api = {
   deleteSupplierCurrency: (id: string) =>
     request<void>(`/api/fx/supplier-currencies/${id}`, { method: "DELETE" }),
   refreshApFx: () => request<{ status: string }>("/api/fx/refresh-ap", { method: "POST" }),
+  refreshArFx: () => request<{ status: string }>("/api/fx/refresh-ar", { method: "POST" }),
+  refreshAllFx: () => request<{ status: string }>("/api/fx/refresh-all", { method: "POST" }),
   getActuals: () => request<ActualsSheetDto>("/api/actuals"),
   getSnapshots: () => request<SnapshotsSheetDto>("/api/snapshots"),
   lockSnapshot: (weekNumber: number) =>
@@ -666,7 +676,17 @@ export interface ForecastSetupDto {
   arLagDays: number;
   apLagDays: number;
   lineItemLabels: Record<string, string>;
-  lineItems: { key: string; defaultLabel: string; flow: ForecastFlow; type: string; bankOnly: boolean }[];
+  lineItems: {
+    key: string;
+    defaultLabel: string;
+    flow: ForecastFlow;
+    type: string;
+    bankOnly: boolean;
+    isCustom?: boolean;
+    hidden?: boolean;
+  }[];
+  customLineItems?: { key: string; label: string; flow: ForecastFlow }[];
+  hiddenLineItemKeys?: string[];
   weekCommencingDates: string[];
   statementClosingBalance?: number | null;
   health: {
@@ -697,6 +717,8 @@ export interface UpdateForecastSetupRequest {
   apLagDays?: number;
   lineItemLabels?: Record<string, string>;
   statementClosingBalance?: number | null;
+  customLineItems?: { key: string; label: string; flow: ForecastFlow }[];
+  hiddenLineItemKeys?: string[];
 }
 
 export interface RecurringSheetDto {
@@ -829,6 +851,8 @@ export interface BankTransactionDto {
   originalAmount?: number | null;
   fxRateToAud?: number | null;
   source?: string | null;
+  extractRow?: number | null;
+  ruleRow?: number | null;
 }
 
 export interface BankReconciliationDto {
@@ -990,6 +1014,8 @@ export interface DataSourceStatusDto {
   bcTenantId?: string | null;
   bcCompanyId?: string | null;
   latestBatch?: ImportBatch | null;
+  excelFileName?: string | null;
+  bankTransactionCount?: number;
 }
 
 function excelFormExtras(options?: ExcelImportClientOptions): Record<string, string> {

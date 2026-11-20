@@ -17,11 +17,11 @@ import {
   NamedManualLineDto,
   PLANNED_CASH_KEYS,
 } from "@/lib/api";
-import { cn, formatAud, formatAudCompact, formatDate } from "@/lib/utils";
+import { cn, formatAud, formatDate } from "@/lib/utils";
 
-/** Min week width keeps cells readable on phones; parent scrolls horizontally. No totals column. */
+/** Min week width fits full AUD figures; parent scrolls horizontally. Last col = W1–W13 total. */
 const WEEK_GRID =
-  "grid w-max min-w-full grid-cols-[minmax(6.75rem,9.5rem)_repeat(13,minmax(3.4rem,1fr))]";
+  "grid w-max min-w-full grid-cols-[minmax(6.75rem,9.5rem)_repeat(13,minmax(5.5rem,1fr))_minmax(5.75rem,1fr)]";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
@@ -53,6 +53,26 @@ function isMovableInvoice(c: CashflowContributorDto) {
   return !inv.startsWith(RECURRING_INVOICE_PREFIX) && inv !== "MANUAL";
 }
 
+function reviewHref(c: CashflowContributorDto): string | null {
+  if (!isMovableInvoice(c)) return null;
+  const side =
+    c.reviewSide === "ar" || c.reviewSide === "ap"
+      ? c.reviewSide
+      : c.flow === "Inflow"
+        ? "ar"
+        : "ap";
+  return `/${side}?invoice=${encodeURIComponent(c.invoiceNumber)}`;
+}
+
+function reviewSideLabel(c: CashflowContributorDto) {
+  if (c.reviewSide === "ar" || c.flow === "Inflow") return "AR";
+  return "AP";
+}
+
+function partyIdLabel(c: CashflowContributorDto) {
+  return c.reviewSide === "ap" || c.flow === "Outflow" ? "Vendor ID" : "Customer ID";
+}
+
 function canExpandCategory(
   layerId: CashflowLayer,
   categoryKey: string,
@@ -73,10 +93,19 @@ type PartyWeekRow = {
   isManual?: boolean;
 };
 
+type MoveLine = {
+  lineId: string;
+  amount: number;
+  label: string;
+  /** Source week for this invoice (companies must stay in one week). */
+  week: number;
+  partyName: string;
+};
+
 type MovePayload = {
   categoryKey: string;
   fromWeek: number;
-  lines: { lineId: string; amount: number; label: string }[];
+  lines: MoveLine[];
 };
 
 function weekHeaderDate(periodEnd: string) {
@@ -100,6 +129,11 @@ function parsePayload(raw: string | undefined): MovePayload | null {
   try {
     const parsed = JSON.parse(raw) as MovePayload;
     if (!parsed.categoryKey || !parsed.fromWeek || !Array.isArray(parsed.lines)) return null;
+    parsed.lines = parsed.lines.map((l) => ({
+      ...l,
+      week: l.week ?? parsed.fromWeek,
+      partyName: l.partyName ?? l.label?.split(" · ")[0] ?? "",
+    }));
     return parsed;
   } catch {
     return null;
@@ -156,6 +190,8 @@ export default function ForecastsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** When true, Adjusted Forecast A shows edit chrome (grips, borders) and accepts moves / typed amounts. */
+  const [tableEditing, setTableEditing] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [pushConfirmOpen, setPushConfirmOpen] = useState(false);
   const [pushConfirmed, setPushConfirmed] = useState(false);
@@ -208,6 +244,8 @@ export default function ForecastsPage() {
     week: number;
     partyName?: string;
   } | null>(null);
+  /** Invoice expanded in the drill drawer for key dates / IDs. */
+  const [drillInspectId, setDrillInspectId] = useState<string | null>(null);
   /** Expanded Customer receipts / Suppliers rows keyed as `${layerId}:${categoryKey}`. */
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
   const [adjustLineId, setAdjustLineId] = useState<string | null>(null);
@@ -318,6 +356,7 @@ export default function ForecastsPage() {
     setSheets({});
     setSetup(null);
     setDrill(null);
+    setDrillInspectId(null);
     setAdjustLineId(null);
     setDragging(null);
     setDropTarget(null);
@@ -449,6 +488,35 @@ export default function ForecastsPage() {
       .sort((a, b) => a.partyName.localeCompare(b.partyName));
   }, [drillContributors]);
 
+  const drillCategoryWeekAmounts = useMemo(() => {
+    if (!drill) return Array.from({ length: 13 }, () => 0);
+    const row = sheets[drill.layer]?.rows.find((r) => r.categoryKey === drill.categoryKey);
+    const amounts = row?.weekAmounts ?? [];
+    return Array.from({ length: 13 }, (_, i) => amounts[i] ?? 0);
+  }, [drill, sheets]);
+
+  const selectedPartyNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of drillContributors) {
+      if (selectedLineIds.has(c.lineId)) names.add(c.partyName);
+    }
+    return names;
+  }, [drillContributors, selectedLineIds]);
+
+  const selectedMoveTotal = useMemo(() => {
+    if (!drill || selectedPartyNames.size === 0) return 0;
+    return partyLinesAcrossWeeks(drill.layer, drill.categoryKey, selectedPartyNames).reduce(
+      (s, l) => s + l.amount,
+      0,
+    );
+    // partyLinesAcrossWeeks closes over sheets; refresh when sheet or selection changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sheets via partyLinesAcrossWeeks
+  }, [drill, selectedPartyNames, sheets]);
+
+  const allDrillSelected =
+    drillContributors.length > 0 &&
+    drillContributors.every((c) => selectedLineIds.has(c.lineId));
+
   useEffect(() => {
     if (drill?.partyName) {
       setSelectedLineIds(new Set(drillContributors.map((c) => c.lineId)));
@@ -464,6 +532,24 @@ export default function ForecastsPage() {
     setSelectedLineIds(new Set(ids));
   }
 
+  /** Select all of a company if not fully selected; otherwise clear that company. */
+  function toggleCompany(partyName: string) {
+    const ids = drillContributors
+      .filter((c) => c.partyName === partyName)
+      .map((c) => c.lineId);
+    if (ids.length === 0) return;
+    const fullySelected = ids.every((id) => selectedLineIds.has(id));
+    setSelectedLineIds((prev) => {
+      const next = new Set(prev);
+      if (fullySelected) {
+        for (const id of ids) next.delete(id);
+      } else {
+        for (const id of ids) next.add(id);
+      }
+      return next;
+    });
+  }
+
   function selectAllInCell() {
     setSelectedLineIds(new Set(drillContributors.map((c) => c.lineId)));
   }
@@ -472,21 +558,52 @@ export default function ForecastsPage() {
     setSelectedLineIds(new Set());
   }
 
-  /** One-click assign: selected invoices → target week (no drag). */
-  function moveSelectionToWeek(toWeek: number) {
-    if (!drill || busy) return;
-    if (selectedLineIds.size === 0) {
-      setUpdateMessage("Select a company (or Select all), then click a week.");
-      return;
-    }
-    if (toWeek === drill.week) return;
-    const lines = drillContributors
-      .filter((c) => selectedLineIds.has(c.lineId))
+  function toggleSelectAllInCell() {
+    if (allDrillSelected) clearSelection();
+    else selectAllInCell();
+  }
+
+  /** All movable invoices for parties in a category (every week) — companies cannot be split. */
+  function partyLinesAcrossWeeks(
+    layerId: CashflowLayer,
+    categoryKey: string,
+    partyNames: Iterable<string>,
+  ): MoveLine[] {
+    const wanted = new Set(partyNames);
+    if (wanted.size === 0) return [];
+    const sheet = sheets[layerId];
+    if (!sheet) return [];
+    return (sheet.contributors ?? [])
+      .filter(
+        (c) =>
+          c.categoryKey === categoryKey &&
+          wanted.has(c.partyName) &&
+          isMovableInvoice(c) &&
+          c.amount !== 0,
+      )
       .map((c) => ({
         lineId: c.lineId,
         amount: c.amount,
         label: `${c.partyName} · ${c.invoiceNumber}`,
+        week: c.week,
+        partyName: c.partyName,
       }));
+  }
+
+  /** One-click assign: selected companies → target week (whole company, all weeks). */
+  function moveSelectionToWeek(toWeek: number) {
+    if (!tableEditing || !drill || drill.layer !== "adjusted") return;
+    if (!drill || busy) return;
+    if (selectedLineIds.size === 0) {
+      setUpdateMessage("Select companies → click a week.");
+      return;
+    }
+    const partyNames = new Set(
+      drillContributors
+        .filter((c) => selectedLineIds.has(c.lineId))
+        .map((c) => c.partyName),
+    );
+    const lines = partyLinesAcrossWeeks(drill.layer, drill.categoryKey, partyNames);
     if (lines.length === 0) return;
     void moveLines(
       { categoryKey: drill.categoryKey, fromWeek: drill.week, lines },
@@ -494,17 +611,8 @@ export default function ForecastsPage() {
     );
   }
 
-  function shiftSelectionByWeeks(delta: number) {
-    if (!drill) return;
-    const toWeek = Math.min(13, Math.max(1, drill.week + delta));
-    moveSelectionToWeek(toWeek);
-  }
-
+  /** Always toggle a single invoice line (company headers use toggleCompany). */
   function toggleSelectLine(contributor: CashflowContributorDto) {
-    if (groupByCompany) {
-      selectCompany(contributor.partyName);
-      return;
-    }
     setSelectedLineIds((prev) => {
       const next = new Set(prev);
       if (next.has(contributor.lineId)) next.delete(contributor.lineId);
@@ -513,50 +621,49 @@ export default function ForecastsPage() {
     });
   }
 
-  function linesForDrag(seed: CashflowContributorDto): MovePayload["lines"] {
+  function linesForDrag(seed: CashflowContributorDto): MoveLine[] {
+    const parties = new Set<string>();
     if (groupByCompany) {
-      return drillContributors
-        .filter((c) => c.partyName === seed.partyName)
-        .map((c) => ({
-          lineId: c.lineId,
-          amount: c.amount,
-          label: `${c.partyName} · ${c.invoiceNumber}`,
-        }));
+      parties.add(seed.partyName);
+    } else if (selectedLineIds.size > 0 && selectedLineIds.has(seed.lineId)) {
+      for (const c of drillContributors) {
+        if (selectedLineIds.has(c.lineId)) parties.add(c.partyName);
+      }
+    } else {
+      parties.add(seed.partyName);
     }
-    if (selectedLineIds.size > 0 && selectedLineIds.has(seed.lineId)) {
-      return drillContributors
-        .filter((c) => selectedLineIds.has(c.lineId))
-        .map((c) => ({
-          lineId: c.lineId,
-          amount: c.amount,
-          label: `${c.partyName} · ${c.invoiceNumber}`,
-        }));
+    if (!drill) {
+      return [
+        {
+          lineId: seed.lineId,
+          amount: seed.amount,
+          label: `${seed.partyName} · ${seed.invoiceNumber}`,
+          week: seed.week,
+          partyName: seed.partyName,
+        },
+      ];
     }
-    return [
-      {
-        lineId: seed.lineId,
-        amount: seed.amount,
-        label: `${seed.partyName} · ${seed.invoiceNumber}`,
-      },
-    ];
+    return partyLinesAcrossWeeks(drill.layer, drill.categoryKey, parties);
   }
 
-  /** Apply typed / drag edits into a fresh Expected schedule. */
-  async function run() {
-    setBusy(true);
-    setError(null);
-    setUpdateMessage(null);
-    try {
-      await api.runForecast();
-      notifyForecastRun();
-      setLoading(true);
-      await load();
-      setUpdateMessage("Run schedule — edits applied to the forecast.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Run schedule failed");
-    } finally {
-      setBusy(false);
-    }
+  /** Toggle edit mode on Adjusted Forecast A (borders, grips, drag / type). */
+  function toggleTableEditing() {
+    setTableEditing((prev) => {
+      const next = !prev;
+      if (!next) {
+        endDrag();
+        setPlanEdit(null);
+        setAddManual(null);
+      } else {
+        // Ensure Forecast A is visible while editing.
+        updatePrefs((p) => ({
+          ...p,
+          visibleLayers: { ...p.visibleLayers, adjusted: true },
+        }));
+        setUpdateMessage("Edit table — drag invoices or click typed cells on Adjusted Forecast A.");
+      }
+      return next;
+    });
   }
 
   /** Pull source data: BC when connected, otherwise choose the original CSV/Excel file. */
@@ -636,23 +743,25 @@ export default function ForecastsPage() {
   }
 
   async function moveLines(payload: MovePayload, toWeek: number) {
-    if (payload.fromWeek === toWeek || payload.lines.length === 0) return;
+    const toMove = payload.lines.filter((l) => l.week !== toWeek);
+    if (toMove.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      for (const line of payload.lines) {
+      for (const line of toMove) {
         await api.createAdjustment(
           line.lineId,
           line.amount,
-          `Dragged W${payload.fromWeek}→W${toWeek}`,
+          `Moved W${line.week}→W${toWeek}`,
           toWeek,
         );
       }
       // Keep the invoice drawer open so you can keep placing more items.
+      const parties = new Set(toMove.map((l) => l.partyName));
       setUpdateMessage(
-        payload.lines.length === 1
-          ? `Moved ${payload.lines[0].label} to W${toWeek}.`
-          : `Moved ${payload.lines.length} payments to W${toWeek}.`,
+        parties.size === 1
+          ? `Moved ${[...parties][0]} (${toMove.length} invoice${toMove.length === 1 ? "" : "s"}) to W${toWeek}.`
+          : `Moved ${parties.size} companies (${toMove.length} invoices) to W${toWeek}.`,
       );
       setSelectedLineIds(new Set());
       await load();
@@ -966,15 +1075,15 @@ export default function ForecastsPage() {
     categoryKey: string,
     week: number,
     partyName?: string,
-  ) {
-    return (contributorsByLayerCell.get(`${layerId}:${categoryKey}:${week}`) ?? [])
-      .filter(isMovableInvoice)
-      .filter((c) => (partyName ? c.partyName === partyName : true))
-      .map((c) => ({
-        lineId: c.lineId,
-        amount: c.amount,
-        label: `${c.partyName} · ${c.invoiceNumber}`,
-      }));
+  ): MoveLine[] {
+    const cellParties = new Set(
+      (contributorsByLayerCell.get(`${layerId}:${categoryKey}:${week}`) ?? [])
+        .filter(isMovableInvoice)
+        .filter((c) => (partyName ? c.partyName === partyName : true))
+        .map((c) => c.partyName),
+    );
+    // Pull the whole company across all weeks — never leave a split behind.
+    return partyLinesAcrossWeeks(layerId, categoryKey, cellParties);
   }
 
   function ghostLabel(payload: MovePayload) {
@@ -984,10 +1093,11 @@ export default function ForecastsPage() {
 
   function canDrop(categoryKey: string, week: number, payload: MovePayload | null) {
     return Boolean(
-      payload &&
+      tableEditing &&
+        payload &&
         payload.categoryKey === categoryKey &&
-        payload.fromWeek !== week &&
-        !busy,
+        !busy &&
+        payload.lines.some((l) => l.week !== week),
     );
   }
 
@@ -1091,6 +1201,10 @@ export default function ForecastsPage() {
 
   /** Drawer / HTML5 fallback for invoice-list drags. */
   function startGroupedLineDrag(contributor: CashflowContributorDto, e: React.DragEvent) {
+    if (!tableEditing || drill?.layer !== "adjusted") {
+      e.preventDefault();
+      return;
+    }
     if (groupByCompany) selectCompany(contributor.partyName);
     else if (!selectedLineIds.has(contributor.lineId)) {
       setSelectedLineIds(new Set([contributor.lineId]));
@@ -1159,15 +1273,26 @@ export default function ForecastsPage() {
       <div className="[&>div]:mb-2">
         <PageHeader
           title="13-week cashflow"
-          description="Run schedule applies edits · Pull file loads source data · Push data writes back to the original file"
+          description="Edit table unlocks Adjusted Forecast A · Pull file loads source data · Push data writes back to the original file"
           actions={
             <>
               <Button
-                onClick={run}
+                onClick={toggleTableEditing}
                 disabled={busy}
-                title="Rebuild the forecast from current edits (moves, typed amounts, overrides)"
+                variant={tableEditing ? "secondary" : "primary"}
+                title={
+                  tableEditing
+                    ? "Finish editing Adjusted Forecast A"
+                    : "Edit Adjusted Forecast A — drag invoices, type planned amounts"
+                }
+                className={
+                  tableEditing
+                    ? "border-[rgba(199,166,94,0.7)] bg-[rgba(199,166,94,0.18)] text-foreground ring-1 ring-[rgba(199,166,94,0.45)]"
+                    : undefined
+                }
               >
-                Run schedule
+                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                {tableEditing ? "Done editing" : "Edit table"}
               </Button>
               <Button
                 variant="secondary"
@@ -1263,7 +1388,7 @@ export default function ForecastsPage() {
         <Panel>
           <EmptyState
             title="No cashflow yet"
-            detail="Import AR/AP on Data Sources, then Run schedule."
+            detail="Import AR/AP on Data Sources, then open Edit table on Forecast A."
           />
           <div className="flex flex-wrap justify-center gap-2 px-6 pb-8">
             <Link
@@ -1292,18 +1417,45 @@ export default function ForecastsPage() {
         if (!prefs.visibleLayers[layerMeta.id]) return null;
         const sheet = sheets[layerMeta.id];
         if (!sheet) return null;
+        const editingThisLayer = layerMeta.id === "adjusted" && tableEditing;
         return (
-          <Panel key={layerMeta.id} className="flex flex-col overflow-hidden p-0">
-            <div className="flex flex-col gap-1 border-b border-border bg-surface px-3 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+          <Panel
+            key={layerMeta.id}
+            className={cn(
+              "flex flex-col overflow-hidden p-0",
+              editingThisLayer &&
+                "ring-2 ring-[rgba(199,166,94,0.55)] ring-offset-2 ring-offset-[var(--background,transparent)]",
+            )}
+          >
+            <div
+              className={cn(
+                "flex flex-col gap-1 border-b px-3 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3",
+                editingThisLayer
+                  ? "border-[rgba(199,166,94,0.45)] bg-[rgba(199,166,94,0.12)]"
+                  : "border-border bg-surface",
+              )}
+            >
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">{layerMeta.label}</h2>
+                <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                  {layerMeta.label}
+                  {editingThisLayer ? (
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-[rgba(199,166,94,0.65)] bg-[rgba(199,166,94,0.2)] px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                      <Pencil className="h-2.5 w-2.5 text-[var(--gold)]" aria-hidden />
+                      Editing
+                    </span>
+                  ) : null}
+                </h2>
                 <p className="text-[11px] text-muted [overflow-wrap:anywhere]">
                   {setup?.businessName ?? "Business"} · Currency: {setup?.currency ?? "AUD"} · As of{" "}
                   {formatDate(sheet.asOfDate)} · Opening {formatAud(sheet.openingCash)}
                 </p>
               </div>
               <div className="max-w-none pt-0.5 text-[10px] leading-snug text-muted/70 sm:max-w-[14rem] sm:shrink-0 sm:text-right">
-                <p title={`Formula for ${layerMeta.label}`}>{layerMeta.formula}</p>
+                <p title={`Formula for ${layerMeta.label}`}>
+                  {editingThisLayer
+                    ? "Edit mode — drag grips move invoices · gold cells are typed amounts"
+                    : layerMeta.formula}
+                </p>
                 {layerMeta.href && layerMeta.hrefLabel ? (
                   <Link
                     href={layerMeta.href}
@@ -1315,7 +1467,7 @@ export default function ForecastsPage() {
               </div>
             </div>
             <p className="border-b border-border bg-surface px-3 py-1 text-[10px] text-muted sm:hidden">
-              Swipe sideways to see all 13 weeks
+              Swipe sideways for W1–W13 and Total
             </p>
             <div className="scroll-x-touch">
               <div
@@ -1335,6 +1487,7 @@ export default function ForecastsPage() {
                       "border-r border-[rgba(24,40,91,0.14)] px-0.5 py-2 text-center font-medium",
                       dropWeek === w.week && "bg-accent/25 ring-2 ring-inset ring-accent",
                     )}
+                    title={weekHeaderDate(w.periodEnd)}
                   >
                     <div>W{w.week}</div>
                     <div className="truncate text-[9px] font-normal leading-tight text-muted">
@@ -1342,6 +1495,12 @@ export default function ForecastsPage() {
                     </div>
                   </div>
                 ))}
+                <div className="border-r border-[rgba(24,40,91,0.18)] bg-[rgba(24,40,91,0.04)] px-0.5 py-2 text-center font-medium">
+                  <div>Total</div>
+                  <div className="truncate text-[9px] font-normal leading-tight text-muted">
+                    W1–W13
+                  </div>
+                </div>
               </div>
 
               {sheet.rows.map((row) => {
@@ -1356,8 +1515,9 @@ export default function ForecastsPage() {
                   : [];
                 // Named + rows only under AR/AP-style categories (not every payroll/rent line).
                 const canAddManual =
-                  layerMeta.id === "adjusted" && EXPANDABLE_CATEGORY_KEYS.has(row.categoryKey);
-                const layerReadOnly = layerMeta.id === "rolling";
+                  editingThisLayer && EXPANDABLE_CATEGORY_KEYS.has(row.categoryKey);
+                // Rolling B is always view-only; Forecast A only editable while Edit table is on.
+                const layerReadOnly = layerMeta.id === "rolling" || !editingThisLayer;
                 const expandable =
                   availablePartyRows.length > 0 ||
                   (canAddManual && EXPANDABLE_CATEGORY_KEYS.has(row.categoryKey));
@@ -1458,9 +1618,74 @@ export default function ForecastsPage() {
                           amt === 0 &&
                           (row.isPlaceholder || row.kind === "Inflow" || row.kind === "Outflow")
                             ? "—"
-                            : formatAudCompact(amt);
+                            : formatAud(amt);
+
+                        // Expanded: hide parent totals so each column has one figure (on company rows).
+                        if (expanded) {
+                          return (
+                            <div
+                              key={`${layerMeta.id}-${row.categoryKey}-${week}`}
+                              data-cashflow-drop={
+                                !isPlanned && editable ? `${row.categoryKey}:${week}` : undefined
+                              }
+                              className={cn(
+                                "border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center text-muted",
+                                isDrop && "bg-accent/20",
+                              )}
+                              onDragOver={
+                                editable && !isPlanned
+                                  ? (e) => onCellDragOver(row.categoryKey, week, e)
+                                  : undefined
+                              }
+                              onDragLeave={() => {
+                                if (
+                                  dropTarget?.categoryKey === row.categoryKey &&
+                                  dropTarget.week === week
+                                ) {
+                                  setDropTargetBoth(null);
+                                }
+                              }}
+                              onDrop={
+                                editable && !isPlanned
+                                  ? (e) => onCellDrop(row.categoryKey, week, e)
+                                  : undefined
+                              }
+                              title={
+                                amt === 0
+                                  ? undefined
+                                  : `${formatAud(amt)} total · shown on company rows below`
+                              }
+                            >
+                              —
+                            </div>
+                          );
+                        }
 
                         if (!editable) {
+                          // Rolling B Basis row: labels only (Actual / Forecast), not $0/$1.
+                          if (row.kind === "Basis") {
+                            // Prefer closed-week flags; if none closed yet, W1 = Actual.
+                            const label =
+                              sheet.weekClosed?.some(Boolean)
+                                ? sheet.weekClosed[i]
+                                  ? "Actual"
+                                  : "Forecast"
+                                : week === 1
+                                  ? "Actual"
+                                  : "Forecast";
+                            return (
+                              <div
+                                key={`${layerMeta.id}-${row.categoryKey}-${week}`}
+                                className={cn(
+                                  "border-r border-[rgba(24,40,91,0.12)] px-0.5 py-1.5 text-center text-[10px] font-medium",
+                                  label === "Actual" ? "text-accent" : "text-muted",
+                                )}
+                                title={label}
+                              >
+                                {label}
+                              </div>
+                            );
+                          }
                           return (
                             <div
                               key={`${layerMeta.id}-${row.categoryKey}-${week}`}
@@ -1475,8 +1700,17 @@ export default function ForecastsPage() {
                                   row.kind === "OutflowTotal" ||
                                   row.kind === "Net") &&
                                   "font-semibold text-foreground",
+                                row.kind === "Closing" &&
+                                  amt < 0 &&
+                                  "bg-[rgba(155,59,53,0.1)] font-semibold text-danger",
                               )}
-                              title={amt === 0 ? undefined : formatAud(amt)}
+                              title={
+                                row.kind === "Closing" && amt < 0
+                                  ? `Closing cash ${formatAud(amt)} · negative`
+                                  : amt === 0
+                                    ? undefined
+                                    : formatAud(amt)
+                              }
                             >
                               {display}
                             </div>
@@ -1523,6 +1757,7 @@ export default function ForecastsPage() {
                                   );
                                   return;
                                 }
+                                setDrillInspectId(null);
                                 setDrill({
                                   layer: layerMeta.id,
                                   categoryKey: row.categoryKey,
@@ -1570,11 +1805,39 @@ export default function ForecastsPage() {
                                   aria-hidden
                                 />
                               ) : null}
-                              {amt === 0 ? "—" : formatAudCompact(amt)}
+                              {amt === 0 ? "—" : formatAud(amt)}
                             </button>
                           </div>
                         );
                       })}
+                      <div
+                        className={cn(
+                          "border-r border-[rgba(24,40,91,0.16)] bg-[rgba(24,40,91,0.03)] px-0.5 py-1.5 text-center tabular-nums font-medium",
+                          row.kind === "Basis" && "text-muted",
+                          (row.total ?? 0) === 0 &&
+                            (row.isPlaceholder ||
+                              row.kind === "Inflow" ||
+                              row.kind === "Outflow") &&
+                            "text-muted",
+                          row.kind === "Closing" &&
+                            (row.total ?? 0) < 0 &&
+                            "bg-[rgba(155,59,53,0.1)] font-semibold text-danger",
+                        )}
+                        title={
+                          row.kind === "Basis"
+                            ? undefined
+                            : `Total W1–W13 · ${formatAud(row.total ?? 0)}`
+                        }
+                      >
+                        {row.kind === "Basis"
+                          ? "—"
+                          : (row.total ?? 0) === 0 &&
+                              (row.isPlaceholder ||
+                                row.kind === "Inflow" ||
+                                row.kind === "Outflow")
+                            ? "—"
+                            : formatAud(row.total ?? 0)}
+                      </div>
                     </div>
 
                     {partyRows.map((party) => (
@@ -1602,7 +1865,12 @@ export default function ForecastsPage() {
                           <span className="truncate font-medium text-foreground">
                             {party.isManual ? (
                               <span className="inline-flex items-center gap-1">
-                                <Pencil className="h-2.5 w-2.5 shrink-0 text-[var(--gold)]" aria-hidden />
+                                {editingThisLayer ? (
+                                  <Pencil
+                                    className="h-2.5 w-2.5 shrink-0 text-[var(--gold)]"
+                                    aria-hidden
+                                  />
+                                ) : null}
                                 {party.partyName}
                               </span>
                             ) : (
@@ -1629,7 +1897,7 @@ export default function ForecastsPage() {
                                       : `${party.partyName} · ${formatAud(amt)} · edit on Adjusted A`
                                   }
                                 >
-                                  {amt === 0 ? "—" : formatAudCompact(amt)}
+                                  {amt === 0 ? "—" : formatAud(amt)}
                                 </div>
                               );
                             }
@@ -1663,7 +1931,7 @@ export default function ForecastsPage() {
                                     "hover:border-[rgba(199,166,94,0.9)] hover:bg-[rgba(199,166,94,0.2)]",
                                   )}
                                 >
-                                  {amt === 0 ? "—" : formatAudCompact(amt)}
+                                  {amt === 0 ? "—" : formatAud(amt)}
                                 </button>
                               </div>
                             );
@@ -1692,6 +1960,36 @@ export default function ForecastsPage() {
                             dragging?.categoryKey === row.categoryKey &&
                             dragging.fromWeek === week &&
                             dragging.lines.some((l) => partyLineIds.has(l.lineId));
+                          if (layerReadOnly) {
+                            return (
+                              <button
+                                key={`${layerMeta.id}-${row.categoryKey}-${party.partyName}-${week}`}
+                                type="button"
+                                className={cn(
+                                  "border-r border-[rgba(24,40,91,0.1)] px-0.5 py-1 text-center tabular-nums text-muted/90 hover:bg-surface-2",
+                                  amt === 0 && "text-muted",
+                                  amt !== 0 && "font-medium text-foreground",
+                                )}
+                                title={
+                                  amt === 0
+                                    ? undefined
+                                    : `${party.partyName} · ${formatAud(amt)} · click for invoices`
+                                }
+                                onClick={() => {
+                                  setDrillInspectId(null);
+                                  setDrill({
+                                    layer: layerMeta.id,
+                                    categoryKey: row.categoryKey,
+                                    label: row.label,
+                                    week,
+                                    partyName: party.partyName,
+                                  });
+                                }}
+                              >
+                                {amt === 0 ? "—" : formatAud(amt)}
+                              </button>
+                            );
+                          }
                           return (
                             <div
                               key={`${layerMeta.id}-${row.categoryKey}-${party.partyName}-${week}`}
@@ -1728,6 +2026,7 @@ export default function ForecastsPage() {
                                 onPointerCancel={canDrag ? onCellPointerCancel : undefined}
                                 onClick={() => {
                                   if (didDragRef.current) return;
+                                  setDrillInspectId(null);
                                   setDrill({
                                     layer: layerMeta.id,
                                     categoryKey: row.categoryKey,
@@ -1766,11 +2065,24 @@ export default function ForecastsPage() {
                                     aria-hidden
                                   />
                                 ) : null}
-                                {amt === 0 ? "—" : formatAudCompact(amt)}
+                                {amt === 0 ? "—" : formatAud(amt)}
                               </button>
                             </div>
                           );
                         })}
+                        <div
+                          className={cn(
+                            "border-r border-[rgba(24,40,91,0.16)] bg-[rgba(24,40,91,0.03)] px-0.5 py-1 text-center tabular-nums font-medium",
+                            party.total === 0 && "text-muted",
+                          )}
+                          title={
+                            party.total === 0
+                              ? undefined
+                              : `${party.partyName} · Total W1–W13 · ${formatAud(party.total)}`
+                          }
+                        >
+                          {party.total === 0 ? "—" : formatAud(party.total)}
+                        </div>
                       </div>
                     ))}
                     {expanded && canAddManual ? (
@@ -1795,38 +2107,63 @@ export default function ForecastsPage() {
                             className="border-r border-[rgba(24,40,91,0.08)]"
                           />
                         ))}
+                        <div className="border-r border-[rgba(24,40,91,0.08)] bg-[rgba(24,40,91,0.02)]" />
                       </div>
                     ) : null}
                   </Fragment>
                 );
               })}
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border px-3 py-2 text-[11px] text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="inline-block h-3.5 w-6 rounded-sm border border-[rgba(24,40,91,0.4)] bg-[rgba(24,40,91,0.05)]"
-                  aria-hidden
-                />
-                <GripVertical className="h-3 w-3 text-accent/70" aria-hidden />
-                <span>
-                  AR/AP — expand · drag invoices · + adds a named typed row ·{" "}
-                  <Link href="/ar" className="text-accent underline-offset-2 hover:underline">
-                    AR
-                  </Link>
-                  {" / "}
-                  <Link href="/ap" className="text-accent underline-offset-2 hover:underline">
-                    AP
-                  </Link>
+            <div
+              className={cn(
+                "flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t px-3 py-2 text-[11px] text-muted",
+                editingThisLayer
+                  ? "border-[rgba(199,166,94,0.4)] bg-[rgba(199,166,94,0.08)]"
+                  : "border-border",
+              )}
+            >
+              {editingThisLayer ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-3.5 w-6 rounded-sm border border-[rgba(24,40,91,0.4)] bg-[rgba(24,40,91,0.05)]"
+                      aria-hidden
+                    />
+                    <GripVertical className="h-3 w-3 text-accent/70" aria-hidden />
+                    <span>
+                      AR/AP — expand · drag invoices · + adds a named typed row ·{" "}
+                      <Link href="/ar" className="text-accent underline-offset-2 hover:underline">
+                        AR
+                      </Link>
+                      {" / "}
+                      <Link href="/ap" className="text-accent underline-offset-2 hover:underline">
+                        AP
+                      </Link>
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-3.5 w-6 rounded-sm border border-[rgba(199,166,94,0.7)] bg-[rgba(199,166,94,0.12)]"
+                      aria-hidden
+                    />
+                    <Pencil className="h-3 w-3 text-[var(--gold)]" aria-hidden />
+                    <span>Typed lines (payroll, rent, …) — click a week to edit</span>
+                  </span>
+                </>
+              ) : layerMeta.id === "adjusted" ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Pencil className="h-3 w-3 text-[var(--gold)]" aria-hidden />
+                  <span>
+                    View only — click <span className="font-medium text-foreground">Edit table</span>{" "}
+                    to drag invoices and type amounts
+                  </span>
                 </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="inline-block h-3.5 w-6 rounded-sm border border-[rgba(199,166,94,0.7)] bg-[rgba(199,166,94,0.12)]"
-                  aria-hidden
-                />
-                <Pencil className="h-3 w-3 text-[var(--gold)]" aria-hidden />
-                <span>Typed lines (payroll, rent, …) — click a week on Adjusted Forecast</span>
-              </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="font-semibold text-foreground">View only</span>
+                  Edit on Adjusted Forecast A
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <span className="font-semibold text-foreground">$831k</span>
                 Calculated — read-only ·{" "}
@@ -1842,10 +2179,13 @@ export default function ForecastsPage() {
       {drill ? (
         <Modal
           className="items-end bg-black/30 sm:items-center"
-          onBackdropClick={() => setDrill(null)}
+          onBackdropClick={() => {
+            setDrill(null);
+            setDrillInspectId(null);
+          }}
         >
           <div
-            className="max-h-[min(85dvh,85vh)] w-full max-w-lg overflow-auto rounded-t-xl rounded-b-lg border border-border bg-surface-2 p-4 shadow-panel sm:rounded-lg"
+            className="max-h-[min(85dvh,85vh)] w-full max-w-3xl overflow-auto rounded-t-xl rounded-b-lg border border-border bg-surface-2 p-4 shadow-panel sm:rounded-lg"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-start justify-between gap-2">
@@ -1858,107 +2198,128 @@ export default function ForecastsPage() {
                 </p>
                 <p className="text-sm text-muted">
                   Week {drill.week}
-                  {drill.partyName
-                    ? " · this party's invoices selected · click a week to move"
-                    : " · select company → click a week (fastest)"}
-                  {!drill.partyName && groupByCompany ? " · groups auto-select" : ""}
+                  {tableEditing && drill.layer === "adjusted"
+                    ? " · Select companies → click a week · click invoice for details"
+                    : " · Click an invoice for dates & IDs"}
                 </p>
               </div>
-              <Button variant="secondary" onClick={() => setDrill(null)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setDrill(null);
+                  setDrillInspectId(null);
+                }}
+              >
                 Close
               </Button>
             </div>
 
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setGroupByCompany((v) => !v)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-sm transition",
-                  groupByCompany
-                    ? "bg-accent-soft font-medium text-accent"
-                    : "border border-border text-muted hover:bg-surface",
-                )}
-              >
-                Group by company {groupByCompany ? "on" : "off"}
-              </button>
-              <Button
-                variant="secondary"
-                disabled={drillContributors.length === 0 || busy}
-                onClick={selectAllInCell}
-              >
-                Select all
-              </Button>
-              {selectedLineIds.size > 0 ? (
-                <Button variant="ghost" onClick={clearSelection}>
-                  Clear ({selectedLineIds.size})
-                </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                disabled={selectedLineIds.size === 0 || busy}
-                onClick={() => shiftSelectionByWeeks(-1)}
-              >
-                −1 week
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={selectedLineIds.size === 0 || busy}
-                onClick={() => shiftSelectionByWeeks(1)}
-              >
-                +1 week
-              </Button>
-            </div>
-
-            <p className="mb-1 text-[10px] uppercase tracking-wide text-muted">
-              {selectedLineIds.size > 0
-                ? `Click a week to move ${selectedLineIds.size} selected`
-                : "Select a company (or Select all), then click a week"}
-            </p>
-            <div className="mb-4 flex flex-wrap gap-1">
-              {Array.from({ length: 13 }, (_, i) => i + 1).map((w) => {
-                const isDrop =
-                  dropTarget?.categoryKey === drill.categoryKey && dropTarget.week === w;
-                const isSource =
-                  (dragging?.fromWeek === w && dragging.categoryKey === drill.categoryKey) ||
-                  w === drill.week;
-                const canClickMove = selectedLineIds.size > 0 && w !== drill.week && !busy;
-                return (
-                  <button
-                    key={w}
-                    type="button"
-                    disabled={busy}
-                    onDragOver={(e) => onCellDragOver(drill.categoryKey, w, e)}
-                    onDragLeave={() => {
-                      if (dropTarget?.week === w) setDropTarget(null);
-                    }}
-                    onDrop={(e) => onCellDrop(drill.categoryKey, w, e)}
-                    onClick={() => moveSelectionToWeek(w)}
-                    title={
-                      canClickMove
-                        ? `Move ${selectedLineIds.size} selected to W${w}`
-                        : w === drill.week
-                          ? "Current week"
-                          : "Select invoices first"
-                    }
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[var(--accent)]"
+                  checked={groupByCompany}
+                  onChange={(e) => setGroupByCompany(e.target.checked)}
+                />
+                Group by company
+              </label>
+              {tableEditing && drill.layer === "adjusted" ? (
+                <>
+                  <label
                     className={cn(
-                      "min-w-[2.5rem] rounded-md border px-2 py-1.5 text-center text-xs transition",
-                      isDrop && "border-accent bg-accent-soft text-accent",
-                      isSource && !isDrop && "opacity-50",
-                      canClickMove &&
-                        !isDrop &&
-                        "border-accent/40 bg-accent-soft/40 text-accent hover:bg-accent-soft",
-                      !canClickMove &&
-                        !isDrop &&
-                        !isSource &&
-                        "border-border bg-surface text-muted",
+                      "inline-flex items-center gap-2 text-sm",
+                      drillContributors.length === 0 || busy
+                        ? "cursor-not-allowed opacity-50"
+                        : "cursor-pointer",
                     )}
                   >
-                    W{w}
-                  </button>
-                );
-              })}
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={allDrillSelected}
+                      disabled={drillContributors.length === 0 || busy}
+                      onChange={toggleSelectAllInCell}
+                    />
+                    Select all
+                  </label>
+                  {selectedLineIds.size > 0 ? (
+                    <Button variant="ghost" onClick={clearSelection}>
+                      Clear ({selectedLineIds.size})
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
             </div>
+
+            {tableEditing && drill.layer === "adjusted" ? (
+              <>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <p className="text-[10px] uppercase tracking-wide text-muted">Move to week</p>
+                  {selectedLineIds.size > 0 ? (
+                    <p className="text-sm font-medium tabular-nums">
+                      Moving {formatAud(selectedMoveTotal)}
+                      <span className="ml-1 font-normal text-muted">
+                        ({selectedLineIds.size} selected)
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted">Tick companies or invoices first</p>
+                  )}
+                </div>
+                <div className="mb-4 -mx-1 overflow-x-auto px-1">
+                  <div
+                    className="min-w-[36rem] gap-1"
+                    style={{ display: "grid", gridTemplateColumns: "repeat(13, minmax(0, 1fr))" }}
+                  >
+                    {Array.from({ length: 13 }, (_, i) => i + 1).map((w) => {
+                      const isDrop =
+                        dropTarget?.categoryKey === drill.categoryKey && dropTarget.week === w;
+                      const isSource =
+                        dragging?.lines.some((l) => l.week === w) ||
+                        (dragging?.categoryKey === drill.categoryKey && dragging.fromWeek === w);
+                      const canClickMove = selectedLineIds.size > 0 && !busy;
+                      const weekAmt = drillCategoryWeekAmounts[w - 1] ?? 0;
+                      return (
+                        <button
+                          key={w}
+                          type="button"
+                          disabled={busy}
+                          onDragOver={(e) => onCellDragOver(drill.categoryKey, w, e)}
+                          onDragLeave={() => {
+                            if (dropTarget?.week === w) setDropTarget(null);
+                          }}
+                          onDrop={(e) => onCellDrop(drill.categoryKey, w, e)}
+                          onClick={() => moveSelectionToWeek(w)}
+                          title={
+                            canClickMove
+                              ? `Move ${formatAud(selectedMoveTotal)} to W${w}`
+                              : "Select invoices first"
+                          }
+                          className={cn(
+                            "flex min-w-0 flex-col items-center gap-0.5 rounded-md border px-0.5 py-1.5 text-center transition",
+                            isDrop && "border-accent bg-accent-soft text-accent",
+                            isSource && !isDrop && "opacity-50",
+                            canClickMove &&
+                              !isDrop &&
+                              "border-accent/40 bg-accent-soft/40 text-accent hover:bg-accent-soft",
+                            !canClickMove &&
+                              !isDrop &&
+                              !isSource &&
+                              "border-border bg-surface text-muted",
+                          )}
+                        >
+                          <span className="text-[11px] font-medium leading-none">W{w}</span>
+                          <span className="w-full truncate text-[10px] tabular-nums leading-tight">
+                            {formatAud(weekAmt)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : null}
 
             {drillContributors.length === 0 ? (
               <p className="text-sm text-muted">
@@ -1968,74 +2329,178 @@ export default function ForecastsPage() {
               <div className="space-y-3">
                 {drillCompanyGroups.map((group) => {
                   const allSelected = group.items.every((c) => selectedLineIds.has(c.lineId));
+                  const someSelected = group.items.some((c) => selectedLineIds.has(c.lineId));
                   return (
                     <div
                       key={group.partyName}
                       className={cn(
                         "overflow-hidden rounded-md border",
-                        allSelected ? "border-accent bg-accent-soft/30" : "border-border",
+                        allSelected
+                          ? "border-accent bg-accent-soft/30"
+                          : someSelected
+                            ? "border-accent/50"
+                            : "border-border",
                       )}
                     >
-                      <button
-                        type="button"
-                        draggable={!busy}
-                        onDragStart={(e) => {
-                          const seed = group.items[0];
-                          if (seed) startGroupedLineDrag(seed, e);
-                        }}
-                        onDragEnd={endDrag}
-                        onClick={() => selectCompany(group.partyName)}
-                        className="flex w-full cursor-grab items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2 text-left text-sm active:cursor-grabbing"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{group.partyName}</p>
-                          <p className="text-xs text-muted">
-                            {group.items.length} invoice{group.items.length === 1 ? "" : "s"} · click
-                            selects all · drag moves all
-                          </p>
-                        </div>
-                        <span className="shrink-0 tabular-nums font-medium">
-                          {formatAud(group.total)}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2 text-sm">
+                        {tableEditing && drill.layer === "adjusted" ? (
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                            checked={allSelected}
+                            ref={(el) => {
+                              if (el) el.indeterminate = someSelected && !allSelected;
+                            }}
+                            onChange={() => toggleCompany(group.partyName)}
+                            aria-label={`Select ${group.partyName}`}
+                          />
+                        ) : null}
+                        <button
+                          type="button"
+                          draggable={tableEditing && drill.layer === "adjusted" && !busy}
+                          onDragStart={(e) => {
+                            const seed = group.items[0];
+                            if (seed) startGroupedLineDrag(seed, e);
+                          }}
+                          onDragEnd={endDrag}
+                          onClick={() => {
+                            if (tableEditing && drill.layer === "adjusted") toggleCompany(group.partyName);
+                          }}
+                          className={cn(
+                            "flex min-w-0 flex-1 items-center justify-between gap-2 text-left",
+                            tableEditing && drill.layer === "adjusted"
+                              ? "cursor-grab active:cursor-grabbing"
+                              : "cursor-default",
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{group.partyName}</p>
+                            <p className="text-xs text-muted">
+                              {group.items.length} invoice
+                              {group.items.length === 1 ? "" : "s"}
+                              {tableEditing && drill.layer === "adjusted" ? " · drag moves all" : ""}
+                            </p>
+                          </div>
+                          <span className="shrink-0 tabular-nums font-medium">
+                            {formatAud(group.total)}
+                          </span>
+                        </button>
+                      </div>
                       <ul className="divide-y divide-border/70">
-                        {group.items.map((c) => (
-                          <li
-                            key={c.lineId}
-                            draggable={!busy}
-                            onDragStart={(e) => startGroupedLineDrag(c, e)}
-                            onDragEnd={endDrag}
-                            onClick={() => toggleSelectLine(c)}
-                            className={cn(
-                              "flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm",
-                              selectedLineIds.has(c.lineId) && "bg-accent-soft/50",
-                              dragging?.lines.some((l) => l.lineId === c.lineId) && "opacity-40",
-                            )}
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-xs text-muted">
-                                {c.invoiceNumber}
-                                {c.hasAdjustment ? " · edited" : ""}
-                              </p>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <span className="tabular-nums">{formatAud(c.amount)}</span>
-                              <Button
-                                variant="secondary"
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  setAdjustLineId(c.lineId);
-                                  setAdjustLabel(`${c.partyName} · ${c.invoiceNumber}`);
-                                  setAdjustWeek(c.week);
-                                  setNewAmount(String(c.amount));
-                                  setReason("Moved payment window");
-                                }}
-                              >
-                                Edit
-                              </Button>
-                            </div>
-                          </li>
-                        ))}
+                        {group.items.map((c) => {
+                          const selected = selectedLineIds.has(c.lineId);
+                          const href = reviewHref(c);
+                          const inspecting = drillInspectId === c.lineId;
+                          const canMove = tableEditing && drill.layer === "adjusted";
+                          return (
+                            <li
+                              key={c.lineId}
+                              draggable={canMove && !busy}
+                              onDragStart={(e) => startGroupedLineDrag(c, e)}
+                              onDragEnd={endDrag}
+                              onClick={() => {
+                                if (canMove) toggleSelectLine(c);
+                                setDrillInspectId((prev) =>
+                                  prev === c.lineId ? null : c.lineId,
+                                );
+                              }}
+                              className={cn(
+                                "px-3 py-2 text-sm cursor-pointer",
+                                selected && "bg-accent-soft/50",
+                                inspecting && "bg-accent-soft/30",
+                                dragging?.lines.some((l) => l.lineId === c.lineId) && "opacity-40",
+                              )}
+                            >
+                              <div className="flex items-center gap-2">
+                                {canMove ? (
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                                    checked={selected}
+                                    onChange={() => toggleSelectLine(c)}
+                                    onClick={(ev) => ev.stopPropagation()}
+                                    aria-label={`Select ${c.partyName} ${c.invoiceNumber}`}
+                                  />
+                                ) : null}
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-medium">
+                                    {c.invoiceNumber}
+                                    <span className="ml-1.5 font-normal text-muted">
+                                      {c.partyName || "Unknown"}
+                                    </span>
+                                  </p>
+                                  <p className="truncate text-xs text-muted">
+                                    Inv {c.invoiceDate ? formatDate(c.invoiceDate) : "—"}
+                                    {" · "}
+                                    Due {c.dueDate ? formatDate(c.dueDate) : "—"}
+                                    {c.currency ? ` · ${c.currency}` : ""}
+                                    {c.hasAdjustment ? " · edited" : ""}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className="tabular-nums">{formatAud(c.amount)}</span>
+                                  {href ? (
+                                    <Link
+                                      href={href}
+                                      className="rounded border border-border bg-white px-2 py-1 text-xs font-medium hover:bg-accent-soft"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        setDrill(null);
+                                        setDrillInspectId(null);
+                                      }}
+                                    >
+                                      Edit in {reviewSideLabel(c)}
+                                    </Link>
+                                  ) : null}
+                                </div>
+                              </div>
+                              {inspecting ? (
+                                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-md border border-border/70 bg-surface px-2.5 py-2 text-[11px] sm:grid-cols-3">
+                                  <div>
+                                    <dt className="text-muted">{partyIdLabel(c)}</dt>
+                                    <dd className="font-medium">{c.partyExternalId || "—"}</dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-muted">Invoice date</dt>
+                                    <dd className="font-medium">
+                                      {c.invoiceDate ? formatDate(c.invoiceDate) : "—"}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-muted">Due date</dt>
+                                    <dd className="font-medium">
+                                      {c.dueDate ? formatDate(c.dueDate) : "—"}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-muted">Amount (AUD)</dt>
+                                    <dd className="font-medium tabular-nums">
+                                      {formatAud(c.amount)}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-muted">Currency</dt>
+                                    <dd className="font-medium">
+                                      {c.currency ?? "AUD"}
+                                      {c.fxRateToAud != null && c.currency && c.currency !== "AUD"
+                                        ? ` · FX ${c.fxRateToAud.toFixed(4)}`
+                                        : ""}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt className="text-muted">Days until due</dt>
+                                    <dd className="font-medium">
+                                      {c.daysUntilDue != null ? c.daysUntilDue : "—"}
+                                      {c.daysOutstanding != null
+                                        ? ` · ${c.daysOutstanding} outstanding`
+                                        : ""}
+                                    </dd>
+                                  </div>
+                                </dl>
+                              ) : null}
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
                   );
@@ -2043,45 +2508,118 @@ export default function ForecastsPage() {
               </div>
             ) : (
               <ul className="space-y-2">
-                {drillContributors.map((c) => (
-                  <li
-                    key={c.lineId}
-                    draggable={!busy}
-                    onDragStart={(e) => startGroupedLineDrag(c, e)}
-                    onDragEnd={endDrag}
-                    onClick={() => toggleSelectLine(c)}
-                    className={cn(
-                      "flex cursor-grab items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm active:cursor-grabbing",
-                      selectedLineIds.has(c.lineId) && "border-accent bg-accent-soft/40",
-                      dragging?.lines.some((l) => l.lineId === c.lineId) &&
-                        "opacity-40 ring-1 ring-accent",
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{c.partyName}</p>
-                      <p className="text-xs text-muted">
-                        {c.invoiceNumber}
-                        {c.hasAdjustment ? " · edited" : ""} · click to select · drag to a week
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="tabular-nums">{formatAud(c.amount)}</span>
-                      <Button
-                        variant="secondary"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setAdjustLineId(c.lineId);
-                          setAdjustLabel(`${c.partyName} · ${c.invoiceNumber}`);
-                          setAdjustWeek(c.week);
-                          setNewAmount(String(c.amount));
-                          setReason("Moved payment window");
-                        }}
-                      >
-                        Edit
-                      </Button>
-                    </div>
-                  </li>
-                ))}
+                {drillContributors.map((c) => {
+                  const selected = selectedLineIds.has(c.lineId);
+                  const href = reviewHref(c);
+                  const canMove = tableEditing && drill.layer === "adjusted";
+                  const inspecting = drillInspectId === c.lineId;
+                  return (
+                    <li
+                      key={c.lineId}
+                      draggable={canMove && !busy}
+                      onDragStart={(e) => startGroupedLineDrag(c, e)}
+                      onDragEnd={endDrag}
+                      onClick={() => {
+                        if (canMove) toggleSelectLine(c);
+                        setDrillInspectId((prev) => (prev === c.lineId ? null : c.lineId));
+                      }}
+                      className={cn(
+                        "rounded-md border border-border bg-surface px-3 py-2 text-sm cursor-pointer",
+                        canMove && "active:cursor-grabbing",
+                        selected && "border-accent bg-accent-soft/40",
+                        inspecting && !selected && "border-accent/50 bg-accent-soft/20",
+                        dragging?.lines.some((l) => l.lineId === c.lineId) &&
+                          "opacity-40 ring-1 ring-accent",
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        {canMove ? (
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                            checked={selected}
+                            onChange={() => toggleSelectLine(c)}
+                            onClick={(ev) => ev.stopPropagation()}
+                            aria-label={`Select ${c.partyName} ${c.invoiceNumber}`}
+                          />
+                        ) : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">
+                            {c.invoiceNumber}
+                            <span className="ml-1.5 font-normal text-muted">
+                              {c.partyName || "Unknown"}
+                            </span>
+                          </p>
+                          <p className="truncate text-xs text-muted">
+                            Inv {c.invoiceDate ? formatDate(c.invoiceDate) : "—"}
+                            {" · "}
+                            Due {c.dueDate ? formatDate(c.dueDate) : "—"}
+                            {c.currency ? ` · ${c.currency}` : ""}
+                            {c.hasAdjustment ? " · edited" : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="tabular-nums">{formatAud(c.amount)}</span>
+                          {href ? (
+                            <Link
+                              href={href}
+                              className="rounded border border-border bg-white px-2 py-1 text-xs font-medium hover:bg-accent-soft"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                setDrill(null);
+                                setDrillInspectId(null);
+                              }}
+                            >
+                              Edit in {reviewSideLabel(c)}
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
+                      {inspecting ? (
+                        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 rounded-md border border-border/70 bg-surface-2 px-2.5 py-2 text-[11px] sm:grid-cols-3">
+                          <div>
+                            <dt className="text-muted">{partyIdLabel(c)}</dt>
+                            <dd className="font-medium">{c.partyExternalId || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Invoice date</dt>
+                            <dd className="font-medium">
+                              {c.invoiceDate ? formatDate(c.invoiceDate) : "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Due date</dt>
+                            <dd className="font-medium">
+                              {c.dueDate ? formatDate(c.dueDate) : "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Amount (AUD)</dt>
+                            <dd className="font-medium tabular-nums">{formatAud(c.amount)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Currency</dt>
+                            <dd className="font-medium">
+                              {c.currency ?? "AUD"}
+                              {c.fxRateToAud != null && c.currency && c.currency !== "AUD"
+                                ? ` · FX ${c.fxRateToAud.toFixed(4)}`
+                                : ""}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Days until due</dt>
+                            <dd className="font-medium">
+                              {c.daysUntilDue != null ? c.daysUntilDue : "—"}
+                              {c.daysOutstanding != null
+                                ? ` · ${c.daysOutstanding} outstanding`
+                                : ""}
+                            </dd>
+                          </div>
+                        </dl>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

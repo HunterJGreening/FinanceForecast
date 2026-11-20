@@ -247,6 +247,7 @@ public sealed class ForecastQueryService(
         CancellationToken cancellationToken)
     {
         var setup = await setupService.GetEntityAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var labels = SetupService.ParseLabels(setup.LineItemLabelsJson);
         var weeks = Enumerable.Range(1, 13)
             .Select(w => new ForecastWeekColumnDto(w, setup.WeekCommencing(w)))
@@ -297,7 +298,7 @@ public sealed class ForecastQueryService(
         };
 
         var byKey = new Dictionary<string, decimal[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in CashflowLineItemCatalog.ForecastKeys)
+        foreach (var key in categories.ForecastKeys)
         {
             var adj = await manualAdjustments.SumActiveByLineAsync(key, cancellationToken);
             byKey[key] = Pick(ArAp(key), Rec(key), adj);
@@ -309,7 +310,7 @@ public sealed class ForecastQueryService(
             try
             {
                 var actuals = await actualsService.GetAsync(cancellationToken);
-                foreach (var key in CashflowLineItemCatalog.ForecastKeys)
+                foreach (var key in categories.ForecastKeys)
                 {
                     var row = actuals.Rows.FirstOrDefault(r => r.CategoryKey == key);
                     if (row is null || !byKey.TryGetValue(key, out var target)) continue;
@@ -336,8 +337,8 @@ public sealed class ForecastQueryService(
         for (var i = 0; i < 13; i++)
         {
             opening[i] = running;
-            totalReceipts[i] = CashflowLineItemCatalog.ReceiptKeys.Sum(k => byKey[k][i]);
-            totalPayments[i] = CashflowLineItemCatalog.PaymentKeys.Sum(k => byKey[k][i]);
+            totalReceipts[i] = categories.ReceiptKeys.Sum(k => byKey[k][i]);
+            totalPayments[i] = categories.PaymentKeys.Sum(k => byKey[k][i]);
             net[i] = totalReceipts[i] - totalPayments[i];
             running += net[i];
             closing[i] = running;
@@ -347,7 +348,7 @@ public sealed class ForecastQueryService(
             bool placeholder = false, bool editable = false) =>
             new(key, label, kind, placeholder || amounts.All(a => a == 0) && editable, editable, amounts, amounts.Sum());
 
-        string L(string key) => CashflowLineItemCatalog.Label(key, labels);
+        string L(string key) => categories.Label(key, labels);
 
         var rows = new List<CashflowRowDto>();
 
@@ -362,13 +363,13 @@ public sealed class ForecastQueryService(
         var flowEditable = layer is "base" or "recurring" or "adjusted";
 
         rows.Add(Row("opening", "Opening cash", CashflowRowKind.Opening, opening));
-        foreach (var key in CashflowLineItemCatalog.ReceiptKeys)
+        foreach (var key in categories.ReceiptKeys)
         {
             rows.Add(Row(key, L(key), CashflowRowKind.Inflow, byKey[key],
                 editable: flowEditable));
         }
         rows.Add(Row("total_receipts", "Total receipts", CashflowRowKind.InflowTotal, totalReceipts));
-        foreach (var key in CashflowLineItemCatalog.PaymentKeys)
+        foreach (var key in categories.PaymentKeys)
         {
             rows.Add(Row(key, L(key), CashflowRowKind.Outflow, byKey[key],
                 editable: flowEditable));
@@ -396,17 +397,113 @@ public sealed class ForecastQueryService(
 
         // AR/AP invoice contributors must be complete — Cashflow drag/move needs every line in a cell.
         // Recurring lines are preview-only in the drill drawer (capped).
-        static CashflowContributorDto? ToContributor(ForecastLineDto l)
+        var source = ContributorSource().Where(l => l.EffectiveAmount != 0).ToList();
+
+        var arSourceIds = source
+            .Where(l => l.SourceId is Guid && (l.SourceType?.StartsWith("ArOpenItem", StringComparison.OrdinalIgnoreCase) ?? false))
+            .Select(l => l.SourceId!.Value)
+            .Distinct()
+            .ToList();
+        var apSourceIds = source
+            .Where(l => l.SourceId is Guid && (l.SourceType?.StartsWith("ApOpenItem", StringComparison.OrdinalIgnoreCase) ?? false))
+            .Select(l => l.SourceId!.Value)
+            .Distinct()
+            .ToList();
+
+        var arById = arSourceIds.Count == 0
+            ? new Dictionary<Guid, ArOpenItem>()
+            : await db.ArOpenItems.AsNoTracking()
+                .Where(i => arSourceIds.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, cancellationToken);
+        var apById = apSourceIds.Count == 0
+            ? new Dictionary<Guid, ApOpenItem>()
+            : await db.ApOpenItems.AsNoTracking()
+                .Where(i => apSourceIds.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, cancellationToken);
+
+        // Fallback by invoice # when SourceId is missing (older runs).
+        var invoiceKeys = source.Select(l => l.InvoiceNumber).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+        var arByInvoice = invoiceKeys.Count == 0
+            ? new Dictionary<string, ArOpenItem>(StringComparer.OrdinalIgnoreCase)
+            : (await db.ArOpenItems.AsNoTracking()
+                .Where(i => invoiceKeys.Contains(i.InvoiceNumber))
+                .ToListAsync(cancellationToken))
+              .GroupBy(i => i.InvoiceNumber, StringComparer.OrdinalIgnoreCase)
+              .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var apByInvoice = invoiceKeys.Count == 0
+            ? new Dictionary<string, ApOpenItem>(StringComparer.OrdinalIgnoreCase)
+            : (await db.ApOpenItems.AsNoTracking()
+                .Where(i => invoiceKeys.Contains(i.InvoiceNumber))
+                .ToListAsync(cancellationToken))
+              .GroupBy(i => i.InvoiceNumber, StringComparer.OrdinalIgnoreCase)
+              .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        CashflowContributorDto? ToContributor(ForecastLineDto l)
         {
             var key = LineItemKey(l);
-            return key is null
-                ? null
-                : new CashflowContributorDto(
-                    key, l.WeekNumber, l.Flow, l.PartyName, l.InvoiceNumber,
-                    l.EffectiveAmount, l.Id, l.HasAdjustment);
+            if (key is null) return null;
+
+            DateOnly? invoiceDate = null;
+            DateOnly? dueDate = null;
+            string? reviewSide = null;
+            string? partyExternalId = null;
+            string? currency = null;
+            decimal? fxRateToAud = null;
+            int? daysUntilDue = null;
+            int? daysOutstanding = null;
+            var party = l.PartyName;
+
+            var isAr = l.SourceType?.StartsWith("ArOpenItem", StringComparison.OrdinalIgnoreCase) == true
+                       || l.Flow == ForecastFlow.Inflow;
+            var isAp = l.SourceType?.StartsWith("ApOpenItem", StringComparison.OrdinalIgnoreCase) == true
+                       || (l.Flow == ForecastFlow.Outflow && !IsRecurringLine(l));
+
+            if (isAr && !IsRecurringLine(l))
+            {
+                reviewSide = "ar";
+                ArOpenItem? ar = null;
+                if (l.SourceId is Guid sid) arById.TryGetValue(sid, out ar);
+                if (ar is null) arByInvoice.TryGetValue(l.InvoiceNumber, out ar);
+                if (ar is not null)
+                {
+                    invoiceDate = ar.InvoiceDate;
+                    dueDate = ar.DueDate;
+                    partyExternalId = ar.CustomerExternalId;
+                    currency = ar.Currency ?? "AUD";
+                    fxRateToAud = ar.FxRateToAud ?? 1m;
+                    daysUntilDue = ar.DaysUntilDue;
+                    daysOutstanding = ar.DaysOutstanding;
+                    if (!string.IsNullOrWhiteSpace(ar.CustomerName))
+                        party = ar.CustomerName;
+                }
+            }
+            else if (isAp && !IsRecurringLine(l))
+            {
+                reviewSide = "ap";
+                ApOpenItem? ap = null;
+                if (l.SourceId is Guid sid) apById.TryGetValue(sid, out ap);
+                if (ap is null) apByInvoice.TryGetValue(l.InvoiceNumber, out ap);
+                if (ap is not null)
+                {
+                    invoiceDate = ap.InvoiceDate;
+                    dueDate = ap.DueDate;
+                    partyExternalId = ap.VendorExternalId;
+                    currency = ap.Currency ?? "AUD";
+                    fxRateToAud = ap.FxRateToAud ?? 1m;
+                    daysUntilDue = ap.DaysUntilDue;
+                    daysOutstanding = ap.DaysOutstanding;
+                    if (!string.IsNullOrWhiteSpace(ap.VendorName))
+                        party = ap.VendorName;
+                }
+            }
+
+            return new CashflowContributorDto(
+                key, l.WeekNumber, l.Flow, party, l.InvoiceNumber,
+                l.EffectiveAmount, l.Id, l.HasAdjustment,
+                invoiceDate, dueDate, reviewSide,
+                partyExternalId, currency, fxRateToAud, daysUntilDue, daysOutstanding);
         }
 
-        var source = ContributorSource().Where(l => l.EffectiveAmount != 0).ToList();
         var arApContributors = source
             .Where(l => !IsRecurringLine(l))
             .Select(ToContributor)
@@ -425,7 +522,7 @@ public sealed class ForecastQueryService(
         {
             foreach (var row in await manualAdjustments.ListNamedLinesAsync(cancellationToken))
             {
-                var item = CashflowLineItemCatalog.Find(row.LineItemKey);
+                var item = categories.Find(row.LineItemKey);
                 var flow = item?.Flow ?? ForecastFlow.Outflow;
                 for (var i = 0; i < 13; i++)
                 {
@@ -474,7 +571,9 @@ public sealed class ForecastQueryService(
         if (line.SourceType is { } st && st.Contains('|'))
         {
             var key = CashflowLineItemCatalog.MigrateLegacyKey(st.Split('|')[^1]);
-            if (CashflowLineItemCatalog.Find(key) is not null) return key;
+            if (!string.IsNullOrWhiteSpace(key)
+                && key is not ("opening" or "closing" or "net" or "total_receipts" or "total_payments" or "basis"))
+                return key;
         }
 
         if (line.Flow == ForecastFlow.Inflow) return "customer_receipts";

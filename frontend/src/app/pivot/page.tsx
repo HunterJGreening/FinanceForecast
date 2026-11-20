@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, ApPivotDto, ArPivotDto } from "@/lib/api";
 import { formatAud, formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/pan
 type Side = "ap" | "ar";
 
 export default function PivotPage() {
+  const router = useRouter();
   const search = useSearchParams();
   const initial = search.get("side") === "ar" ? "ar" : "ap";
   const [side, setSide] = useState<Side>(initial);
@@ -17,6 +18,25 @@ export default function PivotPage() {
   const [ar, setAr] = useState<ArPivotDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  function goBack() {
+    // Prefer real browser history (AR, AP, Cashflow, etc.).
+    if (typeof window !== "undefined") {
+      try {
+        const ref = document.referrer;
+        if (ref) {
+          const origin = window.location.origin;
+          if (new URL(ref).origin === origin) {
+            router.back();
+            return;
+          }
+        }
+      } catch {
+        // fall through
+      }
+    }
+    router.push(side === "ar" ? "/ar" : "/ap");
+  }
 
   useEffect(() => {
     setSide(search.get("side") === "ar" ? "ar" : "ap");
@@ -45,6 +65,9 @@ export default function PivotPage() {
         description="Party × week outstanding. AP uses Outstanding AUD. Hold / Exclude omitted."
         actions={
           <div className="flex gap-2">
+            <Button variant="secondary" onClick={goBack} title="Go back to the previous page">
+              Back
+            </Button>
             <Button variant={side === "ap" ? "primary" : "secondary"} onClick={() => setSide("ap")}>
               AP
             </Button>

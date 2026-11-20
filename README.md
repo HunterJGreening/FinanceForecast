@@ -6,10 +6,8 @@ Data in (Demo mock **or** Excel **or** payment-history CSV **or** live Business 
 
 | File | What it is |
 | --- | --- |
+| [`docs/GUIDE.md`](docs/GUIDE.md) | **The** product doc — usage, how it works, workbook ↔ app map |
 | [`docs/RULES.txt`](docs/RULES.txt) | Plain-text **rules** (v2.2_AP_FX) |
-| [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) | Click-by-click **guide** |
-| [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) | **Explanation** of how the whole system works |
-| [`docs/WORKBOOK_V22_PARITY.md`](docs/WORKBOOK_V22_PARITY.md) | Deep workbook ↔ app calculation map |
 
 ## Architecture
 

@@ -95,6 +95,10 @@ public sealed class ForecastEngine(
                 lineKey));
         }
 
+        // Companies never sit in two weeks: pull every invoice for a party+line into the week
+        // that already holds the most of their cash (runs on every import / Run schedule).
+        ConsolidatePartyWeeks(run.Lines.ToList(), setup);
+
         await recurring.AddLinesForScenarioAsync(run, scenario, setup, cancellationToken);
 
         decimal running = openingCash;
@@ -156,5 +160,63 @@ public sealed class ForecastEngine(
             SourceType = source,
             SourceId = sourceId
         };
+    }
+
+    /// <summary>
+    /// AR/AP companies must appear in a single week per cashflow line. After import/run,
+    /// move every invoice for (party, line-item) into the week with the largest abs total.
+    /// </summary>
+    private static void ConsolidatePartyWeeks(IList<ForecastLine> lines, ForecastSetup setup)
+    {
+        var invoiceLines = lines
+            .Where(l => l.Flow is ForecastFlow.Inflow or ForecastFlow.Outflow)
+            .Where(l =>
+                l.SourceType.StartsWith(nameof(LineageEntityType.ArOpenItem), StringComparison.Ordinal)
+                || l.SourceType.StartsWith(nameof(LineageEntityType.ApOpenItem), StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var group in invoiceLines.GroupBy(
+                     l => (Party: l.PartyName.Trim(), Key: LineItemKeyOf(l)),
+                     StringPairComparer.Instance))
+        {
+            var weekTotals = group
+                .GroupBy(l => l.WeekNumber)
+                .ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
+            if (weekTotals.Count <= 1) continue;
+
+            var targetWeek = weekTotals
+                .OrderByDescending(kv => Math.Abs(kv.Value))
+                .ThenBy(kv => kv.Key)
+                .First().Key;
+
+            foreach (var line in group)
+            {
+                if (line.WeekNumber == targetWeek) continue;
+                line.WeekNumber = targetWeek;
+                line.HorizonDays = targetWeek * 7;
+                line.PeriodEnd = setup.WeekCommencing(targetWeek).AddDays(6);
+                line.Explanation = $"{line.Explanation} · consolidated → W{targetWeek}";
+            }
+        }
+    }
+
+    private static string LineItemKeyOf(ForecastLine line)
+    {
+        var pipe = line.SourceType.IndexOf('|');
+        return pipe >= 0 && pipe < line.SourceType.Length - 1
+            ? line.SourceType[(pipe + 1)..]
+            : line.Flow == ForecastFlow.Inflow ? "customer_receipts" : CashflowLineItemCatalog.ApDefaultKey;
+    }
+
+    private sealed class StringPairComparer : IEqualityComparer<(string Party, string Key)>
+    {
+        public static readonly StringPairComparer Instance = new();
+        public bool Equals((string Party, string Key) x, (string Party, string Key) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.Party, y.Party)
+            && StringComparer.OrdinalIgnoreCase.Equals(x.Key, y.Key);
+        public int GetHashCode((string Party, string Key) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Party),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Key));
     }
 }

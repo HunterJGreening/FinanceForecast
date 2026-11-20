@@ -82,7 +82,8 @@ public sealed class BankService(
         UpsertBankRuleRequest request, string actor, CancellationToken cancellationToken = default)
     {
         var key = CashflowLineItemCatalog.MigrateLegacyKey(request.LineItemKey);
-        if (CashflowLineItemCatalog.Find(key) is null)
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        if (categories.Find(key) is null)
             throw new InvalidOperationException($"Unknown line item '{request.LineItemKey}'.");
         if (string.IsNullOrWhiteSpace(request.Keyword))
             throw new InvalidOperationException("Keyword is required.");
@@ -145,10 +146,8 @@ public sealed class BankService(
         var result = new List<BankTransactionDto>();
         foreach (var tx in txs)
         {
-            var (key, flags, week) = await CategoriseAsync(tx, setup, rules);
-            var source = !string.IsNullOrWhiteSpace(tx.CategoryOverride) ? "Manual"
-                : flags.Contains("Defaulted", StringComparison.OrdinalIgnoreCase) ? "Defaulted – check"
-                : flags.Length > 0 && key != "ignore" ? "Rule" : "Rule";
+            var (key, flags, week, ruleRow) = await CategoriseAsync(tx, setup, rules);
+            string source;
             if (string.IsNullOrWhiteSpace(tx.CategoryOverride) && flags.Contains("Defaulted"))
                 source = "Defaulted – check";
             else if (!string.IsNullOrWhiteSpace(tx.CategoryOverride))
@@ -160,7 +159,8 @@ public sealed class BankService(
                 tx.Id, tx.Date, tx.Description, tx.Amount, tx.Reference, tx.CategoryOverride,
                 key, CashflowLineItemCatalog.Label(key, labels), week, flags,
                 source == "Rule",
-                tx.Account, tx.Currency, tx.OriginalAmount, tx.FxRateToAud, source));
+                tx.Account, tx.Currency, tx.OriginalAmount, tx.FxRateToAud, source,
+                tx.ExtractRow, ruleRow));
         }
         return result;
     }
@@ -286,12 +286,13 @@ public sealed class BankService(
             new { Count = all.Count }, cancellationToken);
     }
 
-    public Task<(string CategoryKey, string Flags, int? WeekNumber)> CategoriseAsync(
+    public Task<(string CategoryKey, string Flags, int? WeekNumber, int? RuleRow)> CategoriseAsync(
         BankTransaction tx,
         ForecastSetup setup,
         IReadOnlyList<BankCategorisationRule> rules)
     {
         string key;
+        int? ruleRow = null;
         var flags = new List<string>();
         if (!string.IsNullOrWhiteSpace(tx.Flags))
             flags.AddRange(tx.Flags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
@@ -299,7 +300,7 @@ public sealed class BankService(
         if (!string.IsNullOrWhiteSpace(tx.CategoryOverride))
         {
             key = CashflowLineItemCatalog.MigrateLegacyKey(tx.CategoryOverride);
-            if (CashflowLineItemCatalog.Find(key) is null)
+            if (string.IsNullOrWhiteSpace(key) || key == "ignore")
                 key = tx.Amount >= 0 ? "other_receipts" : "other_payments";
         }
         else
@@ -318,6 +319,7 @@ public sealed class BankService(
             if (hit is not null)
             {
                 key = CashflowLineItemCatalog.MigrateLegacyKey(hit.LineItemKey);
+                ruleRow = hit.SortOrder;
             }
             else
             {
@@ -352,7 +354,7 @@ public sealed class BankService(
             }
         }
 
-        return Task.FromResult((key, string.Join("; ", flags.Distinct()), week));
+        return Task.FromResult((key, string.Join("; ", flags.Distinct()), week, ruleRow));
     }
 
     public async Task<BankReconciliationDto> GetReconciliationAsync(CancellationToken cancellationToken = default)
@@ -372,7 +374,7 @@ public sealed class BankService(
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tx in txs)
         {
-            var (key, flags, week) = await CategoriseAsync(tx, setup, rules);
+            var (key, flags, week, _) = await CategoriseAsync(tx, setup, rules);
             if (flags.Contains("Defaulted", StringComparison.OrdinalIgnoreCase)) defaulted++;
             if (flags.Contains("Before week", StringComparison.OrdinalIgnoreCase)
                 || flags.Contains("After week", StringComparison.OrdinalIgnoreCase))

@@ -21,7 +21,7 @@ const moreNavGroups: { title: string; items: { href: string; label: string }[] }
   {
     title: "Cash planning",
     items: [
-      { href: "/bank", label: "Bank" },
+      { href: "/bank", label: "Bank Transactions" },
       { href: "/actuals", label: "Actuals" },
       { href: "/variance", label: "Variance" },
       { href: "/snapshots", label: "Snapshots" },
