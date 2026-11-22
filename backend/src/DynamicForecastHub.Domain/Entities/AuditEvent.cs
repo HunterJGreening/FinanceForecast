@@ -1,7 +1,8 @@
 namespace DynamicForecastHub.Domain.Entities;
 
-public class AuditEvent
+public class AuditEvent : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
     public string Actor { get; set; } = string.Empty;

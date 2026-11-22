@@ -77,7 +77,12 @@ public static partial class CashflowLineItemCatalog
             : "PLAN-";
         var raw = invoiceNumber[prefix.Length..].Trim().ToLowerInvariant();
         raw = MigrateLegacyKey(raw);
-        return Find(raw) is null ? null : raw;
+        if (string.IsNullOrWhiteSpace(raw)
+            || raw is "ignore" or "opening" or "closing" or "net"
+                or "total_receipts" or "total_payments" or "basis")
+            return null;
+        // Built-in or user-defined category (custom keys are not in the static catalogue).
+        return raw;
     }
 
     /// <summary>Maps legacy app keys and workbook label-ish tokens onto v2.2 keys.</summary>

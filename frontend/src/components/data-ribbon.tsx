@@ -72,9 +72,10 @@ export function DataRibbon() {
             type="button"
             disabled={busy}
             className={chip}
+            title="Rename, hide, or add cashflow payment/receipt rows"
             onClick={() => setCategoriesOpen(true)}
           >
-            Categories
+            Edit categories
           </button>
           {msg ? <span className="ml-2 truncate text-[10px] text-muted">{msg}</span> : null}
         </div>

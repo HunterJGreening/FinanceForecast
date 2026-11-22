@@ -1,8 +1,9 @@
 namespace DynamicForecastHub.Domain.Entities;
 
 /// <summary>Excel Adjustments log — Active rows feed Forecast block B.</summary>
-public class ManualAdjustment
+public class ManualAdjustment : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateOnly LoggedDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow.Date);
     public int WeekNumber { get; set; }

@@ -17,13 +17,14 @@ import { LineageDrawer } from "@/components/lineage-drawer";
 import { notifyForecastRun, useOnDatasetCleared } from "@/lib/dataset-events";
 
 type GroupMode = "none" | "supplier" | "country" | "currency" | "lineItem";
+type CategoryOption = { key: string; label: string };
 
 function toDateInput(value?: string | null) {
   if (!value) return "";
   return value.slice(0, 10);
 }
 
-const PAYMENT_KEYS = CASHFLOW_LINE_KEYS.filter((k) =>
+const DEFAULT_PAYMENT_OPTIONS: CategoryOption[] = CASHFLOW_LINE_KEYS.filter((k) =>
   [
     "vendor_payments",
     "sundry_payments",
@@ -38,7 +39,7 @@ const PAYMENT_KEYS = CASHFLOW_LINE_KEYS.filter((k) =>
     "loan",
     "other_payments",
   ].includes(k),
-);
+).map((k) => ({ key: k, label: CASHFLOW_LINE_LABELS[k] }));
 
 export default function ApPage() {
   const router = useRouter();
@@ -54,6 +55,8 @@ export default function ApPage() {
   const [groupMode, setGroupMode] = useState<GroupMode>("supplier");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
+  const [paymentOptions, setPaymentOptions] =
+    useState<CategoryOption[]>(DEFAULT_PAYMENT_OPTIONS);
   const [draft, setDraft] = useState({
     payDate: "",
     payStatus: "Pay",
@@ -96,10 +99,19 @@ export default function ApPage() {
   }
 
   const load = () =>
-    api
-      .listAp()
-      .then((data) => {
+    Promise.all([api.listAp(), api.getSetup().catch(() => null)])
+      .then(([data, setup]) => {
         setItems(data);
+        if (setup?.lineItems?.length) {
+          setPaymentOptions(
+            setup.lineItems
+              .filter((i) => !i.bankOnly && !i.hidden && i.flow === "Outflow")
+              .map((i) => ({
+                key: i.key,
+                label: setup.lineItemLabels?.[i.key] || i.defaultLabel,
+              })),
+          );
+        }
         const focused = focusInvoice
           ? data.find((x) => x.invoiceNumber.toLowerCase() === focusInvoice.toLowerCase())
           : null;
@@ -111,7 +123,7 @@ export default function ApPage() {
           return focusInvoice ? null : (data[0] ?? null);
         });
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
 
   useEffect(() => {
@@ -133,13 +145,16 @@ export default function ApPage() {
     load();
   });
 
+  const labelFor = (key: string) =>
+    paymentOptions.find((o) => o.key === key)?.label ??
+    CASHFLOW_LINE_LABELS[key as keyof typeof CASHFLOW_LINE_LABELS] ??
+    key;
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
-      const lineLabel =
-        CASHFLOW_LINE_LABELS[item.lineItemKey as keyof typeof CASHFLOW_LINE_LABELS] ??
-        item.lineItemKey;
+      const lineLabel = labelFor(item.lineItemKey);
       const haystack = [
         item.invoiceNumber,
         item.vendorName,
@@ -179,8 +194,7 @@ export default function ApPage() {
         label = key;
       } else {
         key = item.lineItemKey || "vendor_payments";
-        label =
-          CASHFLOW_LINE_LABELS[key as keyof typeof CASHFLOW_LINE_LABELS] ?? key;
+        label = labelFor(key);
       }
       const g = map.get(key) ?? { key, label, items: [] };
       g.items.push(item);
@@ -546,9 +560,9 @@ export default function ApPage() {
                       disabled={busy}
                       onChange={(e) => setDraft((d) => ({ ...d, lineItemKey: e.target.value }))}
                     >
-                      {PAYMENT_KEYS.map((k) => (
-                        <option key={k} value={k}>
-                          {CASHFLOW_LINE_LABELS[k]}
+                      {paymentOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>

@@ -1,8 +1,9 @@
 namespace DynamicForecastHub.Domain.Entities;
 
 /// <summary>Excel AP override side-table — keyed by bill number; survives re-import.</summary>
-public class ApOverride
+public class ApOverride : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string InvoiceNumber { get; set; } = string.Empty;
     public DateOnly? PayDate { get; set; }

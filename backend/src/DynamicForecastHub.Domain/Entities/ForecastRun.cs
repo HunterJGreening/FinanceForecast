@@ -1,7 +1,8 @@
 namespace DynamicForecastHub.Domain.Entities;
 
-public class ForecastRun
+public class ForecastRun : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public string CreatedBy { get; set; } = string.Empty;

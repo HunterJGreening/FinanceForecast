@@ -2,8 +2,9 @@ using DynamicForecastHub.Domain.Enums;
 
 namespace DynamicForecastHub.Domain.Entities;
 
-public class ForecastLine
+public class ForecastLine : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ForecastRunId { get; set; }
     public ForecastRun? ForecastRun { get; set; }

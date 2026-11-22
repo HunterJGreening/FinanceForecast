@@ -37,7 +37,8 @@ public sealed class OverrideService(IAppDbContext db, IAuditService audit, ISetu
         if (request.LineItemKey is not null)
         {
             var key = CashflowLineItemCatalog.MigrateLegacyKey(request.LineItemKey);
-            if (!CashflowLineItemCatalog.ReceiptKeys.Contains(key))
+            var categories = await setupService.GetCategorySetAsync(cancellationToken);
+            if (!categories.ReceiptKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("AR line item must be a receipt category.");
             row.LineItemKey = key;
         }
@@ -79,8 +80,9 @@ public sealed class OverrideService(IAppDbContext db, IAuditService audit, ISetu
         if (request.LineItemKey is not null)
         {
             var key = CashflowLineItemCatalog.MigrateLegacyKey(request.LineItemKey);
-            if (!CashflowLineItemCatalog.PaymentKeys.Contains(key))
-                throw new InvalidOperationException($"Line item must be a payment category.");
+            var categories = await setupService.GetCategorySetAsync(cancellationToken);
+            if (!categories.PaymentKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Line item must be a payment category.");
             row.LineItemKey = key;
         }
         if (request.Note is not null) row.Note = request.Note;
@@ -119,7 +121,8 @@ public sealed class OverrideService(IAppDbContext db, IAuditService audit, ISetu
             else arByWeek[week.Value - 1] += item.RemainingAmount;
         }
 
-        var apByLine = CashflowLineItemCatalog.PaymentKeys.ToDictionary(k => k, _ => new decimal[13]);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        var apByLine = categories.PaymentKeys.ToDictionary(k => k, _ => new decimal[13], StringComparer.OrdinalIgnoreCase);
         decimal apBeyond = 0, apHold = 0;
         foreach (var item in apItems)
         {

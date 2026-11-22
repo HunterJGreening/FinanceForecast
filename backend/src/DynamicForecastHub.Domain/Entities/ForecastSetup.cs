@@ -1,9 +1,10 @@
 namespace DynamicForecastHub.Domain.Entities;
 
 /// <summary>Singleton Excel Setup sheet — week calendar, lags, buffer, labels.</summary>
-public class ForecastSetup
+public class ForecastSetup : IOwnedEntity
 {
-    public Guid Id { get; set; } = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    public Guid OwnerUserId { get; set; }
+    public Guid Id { get; set; } = Guid.NewGuid();
     public string BusinessName { get; set; } = "Your Business Pty Ltd";
     public string Currency { get; set; } = "AUD";
     /// <summary>Week 1 commencing — must be a Monday.</summary>

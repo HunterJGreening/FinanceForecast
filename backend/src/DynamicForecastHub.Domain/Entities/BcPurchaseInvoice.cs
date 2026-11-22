@@ -1,7 +1,8 @@
 namespace DynamicForecastHub.Domain.Entities;
 
-public class BcPurchaseInvoice
+public class BcPurchaseInvoice : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string ExternalId { get; set; } = string.Empty;
     public string InvoiceNumber { get; set; } = string.Empty;

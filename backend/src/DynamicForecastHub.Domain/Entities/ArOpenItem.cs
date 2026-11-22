@@ -2,8 +2,9 @@ using DynamicForecastHub.Domain.Enums;
 
 namespace DynamicForecastHub.Domain.Entities;
 
-public class ArOpenItem
+public class ArOpenItem : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid BcSalesInvoiceId { get; set; }
     public string InvoiceNumber { get; set; } = string.Empty;

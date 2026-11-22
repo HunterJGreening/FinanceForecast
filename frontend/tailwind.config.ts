@@ -24,9 +24,10 @@ export default {
         danger: "var(--danger)",
       },
       fontFamily: {
-        sans: ["Arial", "Helvetica", "sans-serif"],
-        display: ["Arial", "Helvetica", "sans-serif"],
-        mono: ["Arial", "Helvetica", "sans-serif"],
+        sans: ["Outfit", "system-ui", "sans-serif"],
+        display: ["Satoshi", "Outfit", "system-ui", "sans-serif"],
+        data: ["IBM Plex Sans", "Outfit", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Sans", "ui-monospace", "monospace"],
       },
       boxShadow: {
         panel:

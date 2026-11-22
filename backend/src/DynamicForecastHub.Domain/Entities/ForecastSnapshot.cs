@@ -1,8 +1,9 @@
 namespace DynamicForecastHub.Domain.Entities;
 
 /// <summary>Locked weekly forecast column (Excel Snapshots sheet).</summary>
-public class ForecastSnapshot
+public class ForecastSnapshot : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public int WeekNumber { get; set; }
     public DateOnly WeekCommencing { get; set; }

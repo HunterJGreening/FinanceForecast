@@ -24,6 +24,7 @@ import { cn, formatAud, formatDate } from "@/lib/utils";
 const WEEK_GRID =
   "grid w-max min-w-full grid-cols-[minmax(6.75rem,9.5rem)_repeat(13,minmax(5.5rem,1fr))_minmax(5.75rem,1fr)]";
 import { Button } from "@/components/ui/button";
+import { CategoriesManager } from "@/components/categories-manager";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
 import { ControlChip, ControlGroup, ViewControlsBar } from "@/components/view-controls";
@@ -36,6 +37,8 @@ import {
   loadPrefs,
   savePrefs,
 } from "@/lib/view-prefs";
+
+type CategoryOption = { key: string; label: string };
 
 const DND_MIME = "application/x-cashflow-move";
 /** Matches backend CashflowLineItemCatalog.InvoicePrefix — not movable via invoice drag. */
@@ -209,6 +212,10 @@ export default function ForecastsPage() {
   const [setup, setSetup] = useState<Pick<ForecastSetupDto, "businessName" | "currency"> | null>(
     null,
   );
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>(() =>
+    CASHFLOW_LINE_KEYS.map((key) => ({ key, label: CASHFLOW_LINE_LABELS[key] })),
+  );
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -338,10 +345,7 @@ export default function ForecastsPage() {
     const ids = opts?.layerIds ?? visibleLayerIds;
     const toFetch = ids.length > 0 ? ids : (["rolling"] as CashflowLayer[]);
     return Promise.all([
-      api
-        .getSetup()
-        .then((s) => ({ businessName: s.businessName, currency: s.currency }))
-        .catch(() => null),
+      api.getSetup().catch(() => null),
       api.listNamedManualLines().catch(() => [] as NamedManualLineDto[]),
       ...toFetch.map((id) =>
         api
@@ -351,7 +355,22 @@ export default function ForecastsPage() {
       ),
     ])
       .then(([setupInfo, named, ...entries]) => {
-        setSetup(setupInfo as Pick<ForecastSetupDto, "businessName" | "currency"> | null);
+        const fullSetup = setupInfo as ForecastSetupDto | null;
+        setSetup(
+          fullSetup
+            ? { businessName: fullSetup.businessName, currency: fullSetup.currency }
+            : null,
+        );
+        if (fullSetup?.lineItems?.length) {
+          setCategoryOptions(
+            fullSetup.lineItems
+              .filter((i) => !i.bankOnly && !i.hidden)
+              .map((i) => ({
+                key: i.key,
+                label: fullSetup.lineItemLabels?.[i.key] || i.defaultLabel,
+              })),
+          );
+        }
         setNamedLines(named as NamedManualLineDto[]);
         const next: Partial<Record<CashflowLayer, CashflowSheetDto>> = {};
         for (const entry of entries) {
@@ -1356,6 +1375,14 @@ export default function ForecastsPage() {
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden />
                 {tableEditing ? "Done editing" : "Edit table"}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                title="Rename, hide, or add payment/receipt categories (Sundry, Payroll, Rent…)"
+                onClick={() => setCategoriesOpen(true)}
+              >
+                Edit categories
               </Button>
               <Button
                 variant="secondary"
@@ -2881,9 +2908,9 @@ export default function ForecastsPage() {
                 value={addManualCategory}
                 onChange={(e) => setAddManualCategory(e.target.value)}
               >
-                {CASHFLOW_LINE_KEYS.map((key) => (
-                  <option key={key} value={key}>
-                    {CASHFLOW_LINE_LABELS[key]}
+                {categoryOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -3082,6 +3109,14 @@ export default function ForecastsPage() {
           </div>
         </Modal>
       ) : null}
+
+      <CategoriesManager
+        open={categoriesOpen}
+        onClose={() => {
+          setCategoriesOpen(false);
+          void load();
+        }}
+      />
     </div>
   );
 }

@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Menu, User, X } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { DataSourceBadge } from "@/components/data-source-badge";
 import { DataRibbon } from "@/components/data-ribbon";
 import { cn } from "@/lib/utils";
 
 /** Core day-to-day path — always visible on the top bar (md+). */
 const primaryNav = [
-  { href: "/", label: "Dashboard" },
+  { href: "/dashboard", label: "Dashboard" },
   { href: "/forecasts", label: "Cashflow" },
   { href: "/ar", label: "AR Review" },
   { href: "/ap", label: "AP Review" },
@@ -41,6 +42,7 @@ const moreNavGroups: { title: string; items: { href: string; label: string }[] }
       { href: "/edit-columns", label: "Edit Columns" },
       { href: "/setup", label: "Setup" },
       { href: "/audit", label: "Audit" },
+      { href: "/profile", label: "Profile" },
     ],
   },
 ];
@@ -48,25 +50,31 @@ const moreNavGroups: { title: string; items: { href: string; label: string }[] }
 const moreNav = moreNavGroups.flatMap((g) => g.items);
 
 function navActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+  return href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMenuOpen(false);
+    setAccountOpen(false);
   }, [pathname]);
 
   useEffect(() => {
     function onPointerDown(e: PointerEvent) {
       if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+      if (!accountRef.current?.contains(e.target as Node)) setAccountOpen(false);
     }
-    if (menuOpen) document.addEventListener("pointerdown", onPointerDown);
+    if (menuOpen || accountOpen) document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [menuOpen]);
+  }, [menuOpen, accountOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -84,7 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-40 border-b border-border/70 bg-white gold-hairline isolate pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex w-full items-center justify-between gap-2 bg-white px-3 py-2.5 sm:gap-4 sm:py-3 md:px-4">
           <div className="flex min-w-0 items-center gap-3 lg:gap-5">
-            <Link href="/" className="min-w-0 shrink">
+            <Link href="/dashboard" className="min-w-0 shrink">
               <p className="font-display text-lg font-semibold tracking-tight text-accent sm:text-xl">
                 <span className="sm:hidden">Forecast Hub</span>
                 <span className="hidden sm:inline">Dynamic Forecast Hub</span>
@@ -113,6 +121,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <DataSourceBadge />
+            <div className="relative" ref={accountRef}>
+              <button
+                type="button"
+                aria-label="Account menu"
+                aria-expanded={accountOpen}
+                onClick={() => setAccountOpen((o) => !o)}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface-2 px-2.5 text-foreground transition hover:border-gold/40 hover:bg-accent-soft sm:h-9",
+                  accountOpen && "border-gold/50 bg-accent-soft text-accent",
+                )}
+              >
+                <User className="h-4 w-4" />
+                <span className="hidden max-w-[8rem] truncate text-xs font-medium sm:inline">
+                  {user?.displayName ?? "Account"}
+                </span>
+              </button>
+              {accountOpen ? (
+                <div className="absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-lg border border-border bg-surface-2 shadow-glow animate-fade-up">
+                  <div className="border-b border-border px-3 py-2">
+                    <p className="truncate text-sm font-medium text-accent">{user?.displayName}</p>
+                    <p className="truncate font-data text-xs text-muted">{user?.email}</p>
+                  </div>
+                  <Link
+                    href="/profile"
+                    className="block px-3 py-2.5 text-sm text-foreground hover:bg-surface"
+                  >
+                    Profile
+                  </Link>
+                  <button
+                    type="button"
+                    className="block w-full px-3 py-2.5 text-left text-sm text-foreground hover:bg-surface"
+                    onClick={() => {
+                      logout();
+                      router.replace("/");
+                    }}
+                  >
+                    Sign out
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <div className="relative" ref={menuRef}>
               <button
                 type="button"

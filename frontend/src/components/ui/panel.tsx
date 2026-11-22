@@ -3,12 +3,15 @@ import { cn } from "@/lib/utils";
 export function Panel({
   children,
   className,
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <section
+      id={id}
       className={cn(
         "rounded-lg border border-border bg-surface-2/90 shadow-panel backdrop-blur-md",
         className,

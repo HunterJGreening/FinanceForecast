@@ -1,18 +1,39 @@
-using DynamicForecastHub.Api.Auth;
+using System.Text;
 using DynamicForecastHub.Application;
 using DynamicForecastHub.Infrastructure;
 using DynamicForecastHub.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.UseUrls("http://0.0.0.0:5289");
 
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-builder.Services.AddAuthentication(DemoAuthDefaults.Scheme)
-    .AddDemoAuth();
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? "dev-only-change-me-dynamic-forecast-hub-32chars!";
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "DynamicForecastHub";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "DynamicForecastHub";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateIssuerSigningKey = true,
+            ValidateLifetime = true,
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            ClockSkew = TimeSpan.FromMinutes(2),
+        };
+    });
 builder.Services.AddAuthorization();
 
 builder.Services.AddControllers()
@@ -28,14 +49,16 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "Dynamic Forecast Hub API",
         Version = "v1",
-        Description = "Demo mode uses X-Demo-User header (default finance.analyst@demo.local). IEntraTokenValidator is stubbed for production swap."
+        Description = "JWT bearer auth. Register/login via /api/auth. Each user has an isolated dataset."
     });
-    c.AddSecurityDefinition("DemoAuth", new OpenApiSecurityScheme
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
-        Description = "Demo user email",
-        Name = DemoAuthDefaults.HeaderName,
+        Description = "JWT Authorization header using the Bearer scheme.",
+        Name = "Authorization",
         In = ParameterLocation.Header,
-        Type = SecuritySchemeType.ApiKey
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
     });
 });
 
@@ -46,7 +69,6 @@ builder.Services.AddCors(options =>
             {
                 if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
                 if (uri.Scheme != "http" && uri.Scheme != "https") return false;
-                // Dev: allow localhost and private LAN hosts (phone on same Wi‑Fi).
                 if (uri.Host is "localhost" or "127.0.0.1" or "::1") return true;
                 if (System.Net.IPAddress.TryParse(uri.Host, out var ip))
                 {
@@ -75,7 +97,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", mode = "demo" }));
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", mode = "jwt" }));
 
 try
 {

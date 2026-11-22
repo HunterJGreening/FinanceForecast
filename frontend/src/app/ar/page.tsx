@@ -18,11 +18,16 @@ import { LineageDrawer } from "@/components/lineage-drawer";
 import { notifyForecastRun, useOnDatasetCleared } from "@/lib/dataset-events";
 
 type GroupMode = "none" | "customer" | "country" | "currency" | "lineItem";
+type CategoryOption = { key: string; label: string };
 
 function toDateInput(value?: string | null) {
   if (!value) return "";
   return value.slice(0, 10);
 }
+
+const DEFAULT_RECEIPT_OPTIONS: CategoryOption[] = CASHFLOW_LINE_KEYS.filter((k) =>
+  ["customer_receipts", "other_receipts"].includes(k),
+).map((k) => ({ key: k, label: CASHFLOW_LINE_LABELS[k] }));
 
 export default function ArPage() {
   const router = useRouter();
@@ -38,6 +43,8 @@ export default function ArPage() {
   const [groupMode, setGroupMode] = useState<GroupMode>("customer");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState("");
+  const [receiptOptions, setReceiptOptions] =
+    useState<CategoryOption[]>(DEFAULT_RECEIPT_OPTIONS);
   const [draft, setDraft] = useState({
     expectedReceiptDate: "",
     includeStatus: "Include",
@@ -80,10 +87,19 @@ export default function ArPage() {
   }
 
   const load = () =>
-    api
-      .listAr()
-      .then((data) => {
+    Promise.all([api.listAr(), api.getSetup().catch(() => null)])
+      .then(([data, setup]) => {
         setItems(data);
+        if (setup?.lineItems?.length) {
+          setReceiptOptions(
+            setup.lineItems
+              .filter((i) => !i.bankOnly && !i.hidden && i.flow === "Inflow")
+              .map((i) => ({
+                key: i.key,
+                label: setup.lineItemLabels?.[i.key] || i.defaultLabel,
+              })),
+          );
+        }
         const focused = focusInvoice
           ? data.find((x) => x.invoiceNumber.toLowerCase() === focusInvoice.toLowerCase())
           : null;
@@ -96,7 +112,7 @@ export default function ArPage() {
           return focusInvoice ? null : (data[0] ?? null);
         });
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
 
   // Keep draft in sync with the selected invoice after loads / row picks.
@@ -119,13 +135,16 @@ export default function ArPage() {
     load();
   });
 
+  const labelFor = (key: string) =>
+    receiptOptions.find((o) => o.key === key)?.label ??
+    CASHFLOW_LINE_LABELS[key as keyof typeof CASHFLOW_LINE_LABELS] ??
+    key;
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
-      const lineLabel =
-        CASHFLOW_LINE_LABELS[item.lineItemKey as keyof typeof CASHFLOW_LINE_LABELS] ??
-        item.lineItemKey;
+      const lineLabel = labelFor(item.lineItemKey);
       const haystack = [
         item.invoiceNumber,
         item.customerName,
@@ -165,8 +184,7 @@ export default function ArPage() {
         label = key;
       } else {
         key = item.lineItemKey || "customer_receipts";
-        label =
-          CASHFLOW_LINE_LABELS[key as keyof typeof CASHFLOW_LINE_LABELS] ?? key;
+        label = labelFor(key);
       }
       const g = map.get(key) ?? { key, label, items: [] };
       g.items.push(item);
@@ -251,10 +269,6 @@ export default function ArPage() {
       return next;
     });
   }
-
-  const receiptKeys = CASHFLOW_LINE_KEYS.filter((k) =>
-    ["customer_receipts", "other_receipts"].includes(k),
-  );
 
   if (loading) return <LoadingState label="Loading AR…" />;
 
@@ -545,9 +559,9 @@ export default function ArPage() {
                         setDraft((d) => ({ ...d, lineItemKey: e.target.value }))
                       }
                     >
-                      {receiptKeys.map((k) => (
-                        <option key={k} value={k}>
-                          {CASHFLOW_LINE_LABELS[k]}
+                      {receiptOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>

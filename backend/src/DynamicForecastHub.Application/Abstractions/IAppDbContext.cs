@@ -5,6 +5,7 @@ namespace DynamicForecastHub.Application.Abstractions;
 
 public interface IAppDbContext
 {
+    DbSet<AppUser> Users { get; }
     DbSet<ImportBatch> ImportBatches { get; }
     DbSet<BcCustomer> BcCustomers { get; }
     DbSet<BcVendor> BcVendors { get; }

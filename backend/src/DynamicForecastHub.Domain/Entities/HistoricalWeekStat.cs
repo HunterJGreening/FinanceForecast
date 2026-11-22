@@ -4,8 +4,9 @@ namespace DynamicForecastHub.Domain.Entities;
 /// Average cash movement for forecast week 1–13, learned from historical
 /// clearing/due dates in a 1–5 year lookback window (ISO week-of-year aligned).
 /// </summary>
-public class HistoricalWeekStat
+public class HistoricalWeekStat : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     /// <summary>Null = portfolio-wide average for this flow.</summary>
     public string? PartyExternalId { get; set; }

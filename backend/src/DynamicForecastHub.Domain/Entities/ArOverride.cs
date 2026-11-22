@@ -1,8 +1,9 @@
 namespace DynamicForecastHub.Domain.Entities;
 
 /// <summary>Excel AR override side-table — keyed by invoice number; survives re-import.</summary>
-public class ArOverride
+public class ArOverride : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string InvoiceNumber { get; set; } = string.Empty;
     public DateOnly? ExpectedReceiptDate { get; set; }

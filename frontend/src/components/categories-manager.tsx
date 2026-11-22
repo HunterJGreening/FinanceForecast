@@ -138,7 +138,8 @@ export function CategoriesManager({
         <div className="border-b border-border px-4 py-3">
           <h2 className="font-display text-lg font-semibold">Cashflow categories</h2>
           <p className="mt-0.5 text-xs text-muted">
-            Rename, hide, or add rows for the Category column. {visibleCount} visible on the grid.
+            Rename or hide rows like Sundry Payments, Payroll, Rent… or add your own (e.g. Utilities).{" "}
+            {visibleCount} visible on the grid.
           </p>
         </div>
 

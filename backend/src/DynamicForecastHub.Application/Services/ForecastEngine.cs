@@ -34,6 +34,9 @@ public sealed class ForecastEngine(
 
         var ar = await db.ArOpenItems.ToListAsync(cancellationToken);
         var ap = await db.ApOpenItems.ToListAsync(cancellationToken);
+        var categories = await setupService.GetCategorySetAsync(cancellationToken);
+        var receiptKeys = new HashSet<string>(categories.ReceiptKeys, StringComparer.OrdinalIgnoreCase);
+        var paymentKeys = new HashSet<string>(categories.PaymentKeys, StringComparer.OrdinalIgnoreCase);
 
         var run = new ForecastRun
         {
@@ -57,7 +60,7 @@ public sealed class ForecastEngine(
             var amount = Math.Round(item.OutstandingAud ?? item.RemainingAmount, 2);
             var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
                 ov?.LineItemKey ?? item.LineItemKey ?? "customer_receipts");
-            if (!CashflowLineItemCatalog.ReceiptKeys.Contains(lineKey))
+            if (!receiptKeys.Contains(lineKey))
                 lineKey = "customer_receipts";
 
             run.Lines.Add(MakeLine(
@@ -76,7 +79,7 @@ public sealed class ForecastEngine(
 
             var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
                 ov?.LineItemKey ?? CashflowLineItemCatalog.ApDefaultKey);
-            if (!CashflowLineItemCatalog.PaymentKeys.Contains(lineKey))
+            if (!paymentKeys.Contains(lineKey))
                 lineKey = CashflowLineItemCatalog.ApDefaultKey;
 
             var cashDate = ov?.PayDate ?? item.DueDate.AddDays(setup.ApLagDays);

@@ -2,8 +2,9 @@ using DynamicForecastHub.Domain.Enums;
 
 namespace DynamicForecastHub.Domain.Entities;
 
-public class ValidationResult
+public class ValidationResult : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid RunId { get; set; }
     public DateTimeOffset ValidatedAt { get; set; } = DateTimeOffset.UtcNow;

@@ -1,7 +1,8 @@
 namespace DynamicForecastHub.Domain.Entities;
 
-public class BankTransaction
+public class BankTransaction : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateOnly Date { get; set; }
     public string Description { get; set; } = string.Empty;

@@ -1,7 +1,8 @@
 namespace DynamicForecastHub.Domain.Entities;
 
-public class BankCategorisationRule
+public class BankCategorisationRule : IOwnedEntity
 {
+    public Guid OwnerUserId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Keyword { get; set; } = string.Empty;
     public string LineItemKey { get; set; } = string.Empty;

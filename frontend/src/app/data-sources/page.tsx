@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   apiBaseUrl,
+  authHeaders,
   BcFieldMapResponse,
   BusinessCentralSettingsDto,
   DataSourceStatusDto,
-  demoUser,
   ExcelImportClientOptions,
   ExcelPreviewResult,
   FieldMappingDto,
@@ -335,7 +335,7 @@ export default function DataSourcesPage() {
   }
 
   function downloadTemplate(kind: "ar" | "ap") {
-    fetch(api.excelTemplateUrl(kind), { headers: { "X-Demo-User": demoUser } })
+    fetch(api.excelTemplateUrl(kind), { headers: { ...authHeaders() } })
       .then((r) => r.blob())
       .then((blob) => {
         const url = URL.createObjectURL(blob);

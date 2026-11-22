@@ -5,6 +5,19 @@
 *.user
 *.suo
 
+# Secrets / local config
+**/appsettings.Development.json
+.env
+.env.*
+!.env.example
+
+# Database / backups
+*.bak
+*.mdf
+*.ldf
+**/backups/
+**/Backups/
+
 # Node / Next
 frontend/node_modules/
 frontend/.next/
@@ -17,5 +30,5 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Docker
+# Logs
 *.log

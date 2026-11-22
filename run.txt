@@ -18,3 +18,10 @@ cd c:\Users\hunte\Desktop\project_Save-time\frontend
 npm install
 npm run dev
 → http://localhost:43127
+   Landing / login / register (public)
+   App after auth → /dashboard
+
+4. Backups (optional)
+powershell -File scripts\backup-db.ps1
+powershell -File scripts\backup-all.ps1
+   See docs\BACKUP.md

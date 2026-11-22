@@ -1,5 +1,4 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5289";
-const DEMO_USER = process.env.NEXT_PUBLIC_DEMO_USER ?? "finance.analyst@demo.local";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -7,25 +6,76 @@ export class ApiError extends Error {
   }
 }
 
+export function authHeaders(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem("dfh.auth.session");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { token?: string };
+    if (!parsed?.token) return {};
+    return { Authorization: `Bearer ${parsed.token}` };
+  } catch {
+    return {};
+  }
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  const text = await res.text();
+  if (!text) return res.statusText;
+  try {
+    const json = JSON.parse(text) as { message?: string; title?: string; detail?: string };
+    return json.message || json.detail || json.title || text;
+  } catch {
+    return text;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...authHeaders(),
+  };
+  if (init?.headers) {
+    Object.assign(headers, init.headers as Record<string, string>);
+  }
+
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Demo-User": DEMO_USER,
-      ...(init?.headers ?? {}),
-    },
+    headers,
     cache: "no-store",
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new ApiError(res.status, text || res.statusText);
+    throw new ApiError(res.status, await parseErrorMessage(res));
   }
 
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+export type AuthTokenResponse = {
+  token: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  phoneNumber?: string | null;
+  subscriptionPlan: string;
+};
+
+export type AuthMeResponse = {
+  id: string;
+  email: string;
+  displayName: string;
+  phoneNumber?: string | null;
+  subscriptionPlan: string;
+  paymentMethod?: {
+    brand?: string | null;
+    last4?: string | null;
+    expMonth?: number | null;
+    expYear?: number | null;
+    billingName?: string | null;
+  } | null;
+};
 
 export type ReviewStatus = "Pending" | "Accepted" | "Flagged";
 export type ForecastScenario = "Conservative" | "Expected" | "Growth";
@@ -427,6 +477,40 @@ export interface PipelineStatus {
 }
 
 export const api = {
+  authRegister: (body: {
+    email: string;
+    password: string;
+    phoneNumber: string;
+    displayName?: string;
+    subscriptionPlan?: string;
+    paymentMethod: {
+      cardNumber: string;
+      expMonth: string;
+      expYear: string;
+      cvc: string;
+      billingName: string;
+    };
+  }) =>
+    request<AuthTokenResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authLogin: (body: { email: string; password: string }) =>
+    request<AuthTokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authForgotPassword: (body: { email: string }) =>
+    request<{ message: string; resetToken?: string | null }>("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authResetPassword: (body: { email: string; token: string; newPassword: string }) =>
+    request<{ message: string }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authMe: () => request<AuthMeResponse>("/api/auth/me"),
   health: () => request<{ status: string }>("/api/health"),
   pipeline: () => request<PipelineStatus>("/api/pipeline/status"),
   runImport: () => request<ImportBatch>("/api/imports/run", { method: "POST" }),
@@ -474,7 +558,7 @@ export const api = {
       `${API_URL}/api/forecasts/latest/schedule/push-excel?scenario=${scenario}&side=${side}`,
       {
         method: "POST",
-        headers: { "X-Demo-User": DEMO_USER },
+        headers: { ...authHeaders() },
         body: form,
         cache: "no-store",
       },
@@ -1082,7 +1166,7 @@ async function uploadForm<T>(
   }
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { "X-Demo-User": DEMO_USER },
+    headers: { ...authHeaders() },
     body: form,
     cache: "no-store",
   });
@@ -1093,5 +1177,4 @@ async function uploadForm<T>(
   return res.json() as Promise<T>;
 }
 
-export const demoUser = DEMO_USER;
 export const apiBaseUrl = API_URL;

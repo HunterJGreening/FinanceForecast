@@ -8,14 +8,13 @@ namespace DynamicForecastHub.Application.Services;
 
 public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetupService
 {
-    private static readonly Guid SetupId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const string CustomLineItemsKey = "cashflow.custom_line_items";
     private const string HiddenLineItemsKey = "cashflow.hidden_line_items";
 
     public async Task<ForecastSetup> GetEntityAsync(CancellationToken cancellationToken = default)
     {
-        var setup = await db.ForecastSetups.FirstOrDefaultAsync(s => s.Id == SetupId, cancellationToken);
+        var setup = await db.ForecastSetups.FirstOrDefaultAsync(cancellationToken);
         if (setup is not null)
         {
             // Legacy seed used ApLagDays=0; workbook Setup!B10 default is 45.
@@ -28,7 +27,7 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
             return setup;
         }
 
-        setup = new ForecastSetup { Id = SetupId, ApLagDays = 45 };
+        setup = new ForecastSetup { ApLagDays = 45 };
         var legacy = await db.AppSettings.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Key == "OpeningCash", cancellationToken);
         if (legacy is not null && decimal.TryParse(legacy.Value, out var opening))
