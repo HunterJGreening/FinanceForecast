@@ -31,4 +31,5 @@ public class ArOpenItem : IOwnedEntity
     public string SourceType { get; set; } = nameof(LineageEntityType.BcSalesInvoice);
     public Guid SourceId { get; set; }
     public Guid? ImportBatchId { get; set; }
+    public bool IsLive { get; set; } = true;
 }

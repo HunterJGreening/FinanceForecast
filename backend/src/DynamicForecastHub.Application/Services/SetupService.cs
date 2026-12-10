@@ -3,10 +3,11 @@ using DynamicForecastHub.Application.Abstractions;
 using DynamicForecastHub.Domain.Entities;
 using DynamicForecastHub.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicForecastHub.Application.Services;
 
-public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetupService
+public sealed class SetupService(IAppDbContext db, IAuditService audit, IServiceProvider services) : ISetupService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const string CustomLineItemsKey = "cashflow.custom_line_items";
@@ -40,6 +41,7 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
 
     public async Task<ForecastSetupDto> GetAsync(CancellationToken cancellationToken = default)
     {
+        await EnsureWindowAsync(cancellationToken);
         var setup = await GetEntityAsync(cancellationToken);
         return await ToDtoAsync(setup, cancellationToken);
     }
@@ -47,16 +49,12 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
     public async Task<ForecastSetupDto> UpdateAsync(
         UpdateForecastSetupRequest request, string actor, CancellationToken cancellationToken = default)
     {
+        await EnsureWindowAsync(cancellationToken);
         var setup = await GetEntityAsync(cancellationToken);
+        // Week1 is auto-managed — ignore client attempts to set it.
 
         if (request.BusinessName is not null) setup.BusinessName = request.BusinessName.Trim();
         if (request.Currency is not null) setup.Currency = request.Currency.Trim();
-        if (request.Week1Commencing is DateOnly w1)
-        {
-            if ((int)w1.DayOfWeek != 1)
-                throw new InvalidOperationException("Week 1 commencing must be a Monday.");
-            setup.Week1Commencing = w1;
-        }
         if (request.OpeningCash is decimal oc) setup.OpeningCash = oc;
         if (request.MinimumCashBuffer is decimal buf) setup.MinimumCashBuffer = buf;
         if (request.LastClosedWeek is int closed)
@@ -68,13 +66,25 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
         if (request.ArLagDays is int arLag) setup.ArLagDays = arLag;
         if (request.ApLagDays is int apLag) setup.ApLagDays = apLag;
         if (request.LineItemLabels is not null)
-            setup.LineItemLabelsJson = JsonSerializer.Serialize(request.LineItemLabels, JsonOptions);
+        {
+            var labels = request.LineItemLabels
+                .Where(kv => !CashflowLineItemCatalog.IsRequiredKey(kv.Key))
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            setup.LineItemLabelsJson = JsonSerializer.Serialize(labels, JsonOptions);
+        }
         if (request.StatementClosingBalance is decimal stmt)
             setup.StatementClosingBalance = stmt;
         if (request.CustomLineItems is not null)
             await SaveJsonSettingAsync(CustomLineItemsKey, request.CustomLineItems, cancellationToken);
         if (request.HiddenLineItemKeys is not null)
-            await SaveJsonSettingAsync(HiddenLineItemsKey, request.HiddenLineItemKeys, cancellationToken);
+        {
+            var cleaned = request.HiddenLineItemKeys
+                .Select(CashflowLineItemCatalog.MigrateLegacyKey)
+                .Where(k => !CashflowLineItemCatalog.IsRequiredKey(k))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            await SaveJsonSettingAsync(HiddenLineItemsKey, cleaned, cancellationToken);
+        }
 
         setup.UpdatedAt = DateTimeOffset.UtcNow;
 
@@ -178,7 +188,10 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
             return [];
         try
         {
-            return JsonSerializer.Deserialize<List<string>>(row.Value, JsonOptions) ?? [];
+            var list = JsonSerializer.Deserialize<List<string>>(row.Value, JsonOptions) ?? [];
+            return list
+                .Where(k => !CashflowLineItemCatalog.IsRequiredKey(k))
+                .ToList();
         }
         catch
         {
@@ -332,5 +345,11 @@ public sealed class SetupService(IAppDbContext db, IAuditService audit) : ISetup
         {
             return new Dictionary<string, string>();
         }
+    }
+
+    private async Task EnsureWindowAsync(CancellationToken cancellationToken)
+    {
+        var roll = services.GetRequiredService<IWeekWindowRollService>();
+        await roll.EnsureWindowCurrentAsync("system.roll", rebuildForecast: false, cancellationToken);
     }
 }

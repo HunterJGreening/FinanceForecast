@@ -267,7 +267,7 @@ public sealed class PaymentHistoryCsvImportService(
                 break;
         }
 
-        var batch = await writer.BeginBatchAsync("PaymentHistoryCsv", cancellationToken);
+        var batch = await writer.BeginBatchAsync("PaymentHistoryCsv", fileName, cancellationToken);
         try
         {
             var customers = sales

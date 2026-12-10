@@ -48,7 +48,7 @@ export default function ImportsPage() {
     <div>
       <PageHeader
         title="Demo import"
-        description="Seeded mock Business Central data for demos. For real testing use Data Sources (Excel or live BC)."
+        description="Seeded mock Business Central data for demos. For real data, download CSVs from your ERP and upload them on Data Sources."
         actions={
           <Button disabled={busy} onClick={runImport}>
             {busy ? "Importing…" : "Run mock BC import"}

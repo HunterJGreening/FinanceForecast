@@ -52,13 +52,17 @@ Get-Content .\backups\dfh-YYYYMMDD-HHMM.sql | docker exec -i dfh-postgres psql -
 
 Adjust container name/user/db if yours differ (`docker compose ps`).
 
-## Security checklist (ops — not all automated here)
+## Security checklist (ops)
 
-- [ ] HTTPS via Cloudflare (when hosted)
+- [x] JWT + httpOnly cookies (access 15m, rotating refresh) via Next `/api` proxy
+- [x] Auth rate limiting + account lockout
+- [x] Email confirmation + password reset (console email in Dev; SMTP when configured)
+- [x] MFA (TOTP) optional per user
+- [x] Secrets via env / `appsettings.Development.json` (not committed); Swagger Dev-only
+- [x] Security headers on API; upload sniffing for csv/xlsx
+- [x] Dependabot config in `.github/dependabot.yml`
+- [x] Parameterized queries (EF Core)
+- [ ] HTTPS / HSTS via Cloudflare (or host reverse proxy) when publicly hosted
 - [ ] MFA on GitHub, OneDrive, hosting accounts
-- [ ] Secrets in environment variables / user-secrets
-- [ ] Parameterized queries (EF Core — in place)
-- [ ] Input validation on auth and API DTOs
-- [ ] Dependabot / automatic dependency updates on GitHub
 - [ ] Private GitHub repository
-- [ ] No API keys in source
+- [ ] Stripe for cards (deferred — signup is plan-only; see `docs/PRIVATE_PLANS.md`)

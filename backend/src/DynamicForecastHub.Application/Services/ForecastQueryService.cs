@@ -2,6 +2,7 @@ using DynamicForecastHub.Application.Abstractions;
 using DynamicForecastHub.Domain.Entities;
 using DynamicForecastHub.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicForecastHub.Application.Services;
 
@@ -11,10 +12,12 @@ public sealed class ForecastQueryService(
     ISetupService setupService,
     IManualAdjustmentService manualAdjustments,
     IActualsService actualsService,
-    IOverrideService overrides) : IForecastQueryService
+    IOverrideService overrides,
+    IServiceProvider services) : IForecastQueryService
 {
     public async Task<ForecastLatestDto?> GetLatestAsync(ForecastScenario? scenario, CancellationToken cancellationToken = default)
     {
+        await EnsureWindowAsync(cancellationToken);
         var run = await LatestRunAsync(cancellationToken);
         if (run is null) return null;
 
@@ -29,6 +32,7 @@ public sealed class ForecastQueryService(
 
     public async Task<ForecastSheetDto?> GetLatestSheetAsync(ForecastScenario scenario, CancellationToken cancellationToken = default)
     {
+        await EnsureWindowAsync(cancellationToken);
         var run = await LatestRunAsync(cancellationToken);
         if (run is null) return null;
         var lines = await LoadLinesAsync(run.Id, scenario, cancellationToken);
@@ -40,6 +44,7 @@ public sealed class ForecastQueryService(
         string? layer = null,
         CancellationToken cancellationToken = default)
     {
+        await EnsureWindowAsync(cancellationToken);
         var run = await LatestRunAsync(cancellationToken);
         if (run is null) return null;
         var lines = await LoadLinesAsync(run.Id, scenario, cancellationToken);
@@ -730,5 +735,11 @@ public sealed class ForecastQueryService(
         if (line.Flow == ForecastFlow.Inflow) return "customer_receipts";
         if (line.Flow == ForecastFlow.Outflow) return CashflowLineItemCatalog.ApDefaultKey;
         return null;
+    }
+
+    private async Task EnsureWindowAsync(CancellationToken cancellationToken)
+    {
+        var roll = services.GetRequiredService<IWeekWindowRollService>();
+        await roll.EnsureWindowCurrentAsync("system.roll", rebuildForecast: true, cancellationToken);
     }
 }

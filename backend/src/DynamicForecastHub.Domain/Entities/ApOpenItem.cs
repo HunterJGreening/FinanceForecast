@@ -33,4 +33,5 @@ public class ApOpenItem : IOwnedEntity
     public string SourceType { get; set; } = nameof(LineageEntityType.BcPurchaseInvoice);
     public Guid SourceId { get; set; }
     public Guid? ImportBatchId { get; set; }
+    public bool IsLive { get; set; } = true;
 }

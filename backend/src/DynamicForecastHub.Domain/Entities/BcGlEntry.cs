@@ -12,4 +12,5 @@ public class BcGlEntry : IOwnedEntity
     public decimal Amount { get; set; }
     public string SourcePayloadJson { get; set; } = "{}";
     public Guid? ImportBatchId { get; set; }
+    public bool IsLive { get; set; } = true;
 }

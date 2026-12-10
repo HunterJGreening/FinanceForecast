@@ -10,5 +10,6 @@ public class ForecastRun : IOwnedEntity
     public decimal OpeningCash { get; set; }
     public string Status { get; set; } = "Completed";
     public string? Notes { get; set; }
+    public bool IsLive { get; set; } = true;
     public ICollection<ForecastLine> Lines { get; set; } = new List<ForecastLine>();
 }

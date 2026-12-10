@@ -4,7 +4,7 @@ namespace DynamicForecastHub.Application.Abstractions;
 
 public interface IOpenItemImportWriter
 {
-    Task<ImportBatch> BeginBatchAsync(string source, CancellationToken cancellationToken = default);
+    Task<ImportBatch> BeginBatchAsync(string source, string? fileName = null, CancellationToken cancellationToken = default);
 
     Task CompleteBatchAsync(
         ImportBatch batch,
@@ -21,13 +21,13 @@ public interface IOpenItemImportWriter
     Task<int> UpsertGlAsync(IEnumerable<BcGlEntry> items, Guid batchId, CancellationToken cancellationToken = default);
     Task SetOpeningCashAsync(decimal amount, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes prior AR/AP invoices, parties, GL, validations, and forecasts before a new dataset loads.</summary>
+    /// <summary>Archives prior live AR/AP/staging/forecasts (IsLive=false + cashflow snapshot), then frees live slots.</summary>
     Task ClearOperationalDatasetAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Removes only receivables (sales invoices + AR open items).</summary>
+    /// <summary>Archives live receivables (sales invoices + AR open items).</summary>
     Task ClearArDatasetAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Removes only payables (purchase invoices + AP open items).</summary>
+    /// <summary>Archives live payables (purchase invoices + AP open items).</summary>
     Task ClearApDatasetAsync(CancellationToken cancellationToken = default);
 
     Task ReplaceHistoricalWeekStatsAsync(
@@ -174,7 +174,6 @@ public interface IDataSourceConnectionService
         bool clearOtherCsvSide = false,
         CancellationToken cancellationToken = default);
     Task<DataSourceStatusDto> DisconnectCsvAsync(string actor, CancellationToken cancellationToken = default);
-    Task<DataSourceStatusDto> DisconnectBusinessCentralAsync(string actor, CancellationToken cancellationToken = default);
 }
 
 public sealed record DataSourceStatusDto(

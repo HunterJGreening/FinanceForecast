@@ -1,12 +1,20 @@
 using DynamicForecastHub.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicForecastHub.Application.Services;
 
-public sealed class ActualsService(IAppDbContext db, ISetupService setupService, IBankService bankService) : IActualsService
+public sealed class ActualsService(
+    IAppDbContext db,
+    ISetupService setupService,
+    IBankService bankService,
+    IServiceProvider services) : IActualsService
 {
     public async Task<ActualsSheetDto> GetAsync(CancellationToken cancellationToken = default)
     {
+        var roll = services.GetRequiredService<IWeekWindowRollService>();
+        await roll.EnsureWindowCurrentAsync("system.roll", rebuildForecast: true, cancellationToken);
+
         await bankService.EnsureDefaultRulesAsync(cancellationToken);
         var setup = await setupService.GetEntityAsync(cancellationToken);
         var categories = await setupService.GetCategorySetAsync(cancellationToken);

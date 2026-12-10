@@ -9,10 +9,7 @@ const PUBLIC_PATHS = new Set([
   "/login",
   "/register",
   "/forgot-password",
-  "/subscriptions",
-  "/about",
-  "/why-us",
-  "/support",
+  "/confirm-email",
 ]);
 
 function isPublicPath(pathname: string) {

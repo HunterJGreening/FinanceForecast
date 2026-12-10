@@ -58,7 +58,6 @@ export default function SetupPage() {
       const s = await api.updateSetup({
         businessName: form.businessName,
         currency: form.currency,
-        week1Commencing: form.week1Commencing,
         openingCash: Number(form.openingCash),
         minimumCashBuffer: Number(form.minimumCashBuffer),
         lastClosedWeek: Number(form.lastClosedWeek),
@@ -105,7 +104,7 @@ export default function SetupPage() {
     <div className="mx-auto max-w-4xl px-4 py-6">
       <PageHeader
         title="Setup"
-        description="Week calendar, opening cash, buffer, AR lag 7 / AP lag 45 (workbook defaults), FX rates — drives the 13-week model."
+        description="Opening cash, buffer, AR lag 7 / AP lag 45, FX rates. Week 1 advances automatically each Monday."
         actions={
           <Button disabled={busy} onClick={save}>
             Save setup
@@ -115,12 +114,19 @@ export default function SetupPage() {
       {error ? <ErrorState message={error} /> : null}
 
       <Panel className="mb-6 space-y-4 p-4">
+        <div className="rounded border border-border/70 bg-white/60 px-3 py-2 text-sm">
+          <p className="text-xs uppercase tracking-wide text-muted">Week 1 commencing (auto)</p>
+          <p className="mt-1 font-data font-medium text-foreground">{form.week1Commencing}</p>
+          <p className="mt-1 text-xs text-muted">
+            Advances to the current Monday automatically. Finished weeks are archived forever under
+            Storage and cannot be removed.
+          </p>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {(
             [
               ["businessName", "Business name"],
               ["currency", "Currency"],
-              ["week1Commencing", "Week 1 commencing (Monday)"],
               ["openingCash", "Opening cash"],
               ["minimumCashBuffer", "Minimum cash buffer"],
               ["lastClosedWeek", "Last closed week (0–13)"],
@@ -133,7 +139,7 @@ export default function SetupPage() {
               <span className="text-muted">{label}</span>
               <input
                 className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5"
-                type={key.includes("Date") || key === "week1Commencing" ? "date" : "text"}
+                type="text"
                 value={form[key]}
                 onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
               />

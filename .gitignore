@@ -11,6 +11,9 @@
 .env.*
 !.env.example
 
+# Owner-only commercial pricing (not for public marketing)
+docs
+
 # Database / backups
 *.bak
 *.mdf

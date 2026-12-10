@@ -12,9 +12,9 @@ public static partial class CashflowLineItemCatalog
 
     public static readonly IReadOnlyList<CashflowLineItemDto> Items =
     [
-        new("customer_receipts", "Customer receipts", ForecastFlow.Inflow, "Receipt", false),
+        new("customer_receipts", "Customer receipts", ForecastFlow.Inflow, "Receipt", false, Required: true),
         new("other_receipts", "Other receipts", ForecastFlow.Inflow, "Receipt", false),
-        new("vendor_payments", "Vendor Payments", ForecastFlow.Outflow, "Payment", false),
+        new("vendor_payments", "Vendor Payments", ForecastFlow.Outflow, "Payment", false, Required: true),
         new("sundry_payments", "Sundry Payments", ForecastFlow.Outflow, "Payment", false),
         new("amex_visa", "AMEX/ANZ VISA", ForecastFlow.Outflow, "Payment", false),
         new("payroll", "Payroll", ForecastFlow.Outflow, "Payment", false),
@@ -126,6 +126,10 @@ public static partial class CashflowLineItemCatalog
     }
 
     public static string ApDefaultKey => "vendor_payments";
+    public static string ArDefaultKey => "customer_receipts";
+
+    public static bool IsRequiredKey(string key) =>
+        Items.Any(i => i.Required && i.Key.Equals(MigrateLegacyKey(key), StringComparison.OrdinalIgnoreCase));
 }
 
 public sealed record CashflowLineItemDto(
@@ -135,7 +139,8 @@ public sealed record CashflowLineItemDto(
     string Type,
     bool BankOnly,
     bool IsCustom = false,
-    bool Hidden = false);
+    bool Hidden = false,
+    bool Required = false);
 
 /// <summary>User-defined forecast category (persisted in setup/AppSettings).</summary>
 public sealed record CustomCashflowLineItemDto(
@@ -176,6 +181,36 @@ public sealed class CashflowCategorySet
             return item.DefaultLabel;
         return CashflowLineItemCatalog.Label(key, overrides);
     }
+
+    /// <summary>
+    /// Prefer the requested AP key when it is an active payment category; otherwise the first
+    /// visible payment key (or the static default when none are visible).
+    /// </summary>
+    public string ResolveApLineKey(string? requested)
+    {
+        var key = CashflowLineItemCatalog.MigrateLegacyKey(
+            string.IsNullOrWhiteSpace(requested) ? CashflowLineItemCatalog.ApDefaultKey : requested);
+        if (PaymentKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+            return PaymentKeys.First(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (PaymentKeys.Contains(CashflowLineItemCatalog.ApDefaultKey, StringComparer.OrdinalIgnoreCase))
+            return CashflowLineItemCatalog.ApDefaultKey;
+        return PaymentKeys.FirstOrDefault() ?? CashflowLineItemCatalog.ApDefaultKey;
+    }
+
+    /// <summary>
+    /// Prefer the requested AR key when it is an active receipt category; otherwise the first
+    /// visible receipt key (or the static default when none are visible).
+    /// </summary>
+    public string ResolveArLineKey(string? requested)
+    {
+        var key = CashflowLineItemCatalog.MigrateLegacyKey(
+            string.IsNullOrWhiteSpace(requested) ? CashflowLineItemCatalog.ArDefaultKey : requested);
+        if (ReceiptKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+            return ReceiptKeys.First(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (ReceiptKeys.Contains(CashflowLineItemCatalog.ArDefaultKey, StringComparer.OrdinalIgnoreCase))
+            return CashflowLineItemCatalog.ArDefaultKey;
+        return ReceiptKeys.FirstOrDefault() ?? CashflowLineItemCatalog.ArDefaultKey;
+    }
 }
 
 public static partial class CashflowLineItemCatalog
@@ -191,7 +226,11 @@ public static partial class CashflowLineItemCatalog
         var list = new List<CashflowLineItemDto>();
         foreach (var item in Items)
         {
-            list.Add(item with { Hidden = !item.BankOnly && hidden.Contains(item.Key) });
+            // Required rows (e.g. vendor_payments) cannot be hidden.
+            list.Add(item with
+            {
+                Hidden = !item.Required && !item.BankOnly && hidden.Contains(item.Key),
+            });
         }
 
         foreach (var c in custom ?? [])

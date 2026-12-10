@@ -1,7 +1,7 @@
 ================================================================================
 DYNAMIC FORECAST HUB — RULES (plain text)
 ================================================================================
-Last updated: 2026-11-19
+Last updated: 2026-11-24
 
 Aligned to: 13-week-cashflow-forecast_v2.2_AP_FX.xlsx
 Single forecast model: Expected only (no Conservative/Growth).
@@ -10,11 +10,17 @@ Single forecast model: Expected only (no Conservative/Growth).
 --------------------------------------------------------------------------------
 1. SETUP
 --------------------------------------------------------------------------------
-R1.1  Week 1 commencing must be a Monday. Weeks W1–W13.
+R1.1  Week 1 commencing is always a Monday (Australia/Sydney). Weeks W1–W13.
+R1.1a Week 1 auto-rolls when today passes the end of current W1. Catch-up rolls
+      one week at a time if the window is behind.
+R1.1b On each roll: finished W1 is archived to Storage (permanent, no delete),
+      Opening cash := that week’s closing, live week columns shift left (old W2→W1),
+      new W13 is empty, LastClosedWeek decrements by 1 (after treating W1 closed).
 R1.2  Opening cash, buffer, AR lag (default 7), AP lag (default 45), statement close.
 R1.3  Line items: Customer receipts, Other receipts, Vendor Payments, Sundry,
       AMEX/ANZ VISA, Payroll, PAYG, Super, Rent, GST/BAS, Payroll Tax, Interest,
       Loan, Other Payments (+ Ignore bank-only).
+R1.4  Customer receipts and Vendor Payments are required (cannot hide/rename).
 
 
 --------------------------------------------------------------------------------
@@ -33,3 +39,12 @@ R2.6  Pay → in forecast; Hold → out of forecast but still visible on Review.
 --------------------------------------------------------------------------------
 R3.1  Bank Extract: CR/DR × FX → AUD; keyword rules; recon vs statement.
 R3.2  Variance: actual vs Locked snapshot else live A; % of forecast net.
+
+
+--------------------------------------------------------------------------------
+4. STORAGE (HISTORY)
+--------------------------------------------------------------------------------
+R4.1  Finished weeks that leave the live W1–W13 window are archived permanently.
+R4.2  Storage is read-only: no edit/delete API or UI. Upsert only if missing for that Monday.
+R4.3  Live Snapshots remain for the current 1–13 window; archived weeks live in Storage.
+R4.4  EnsureWindowCurrent runs on Setup, Actuals, and Forecast entry points (no cron).

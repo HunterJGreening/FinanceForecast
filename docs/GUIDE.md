@@ -11,18 +11,23 @@ Normative rules: [`RULES.txt`](RULES.txt).
 
 ## 1. Weekly loop (how to use it)
 
-1. **Setup** — Week 1 Monday, opening cash, buffer, AR lag **7** / AP lag **45**, FX rates.
-2. **Data ribbon** (under the nav) — Refresh BC / Import AR·AP / Run forecast.
-3. **Edit Columns** (More → System) — Persist Excel header maps when auto-detect fails.
+1. **Setup** — Opening cash, buffer, AR lag **7** / AP lag **45**, FX rates. Week 1 Monday is **auto-managed**.
+2. **Data Sources** — Download AR/AP payment CSVs from your ERP, upload them (map columns if needed). Re-imports **archive** the previous live dataset (per user) so Storage can show cashflow trend.
+3. **Data ribbon** — Upload CSV / Run forecast / Edit categories.
 4. **Manual Adjustments** — Typed planned cash grid + one-off log (both feed Adjusted Forecast A).
 5. **Run forecast** — Also auto-runs after imports and after AR/AP overrides.
-6. **Cashflow** — Adjusted Forecast A and Rolling Forecast B only. Drag invoices; destination week column highlights. No scenarios, no totals column.
-7. **Bank → Actuals → Snapshots / Variance**.
+6. **Cashflow** — Combined + Rolling layers. Drag invoices; push schedule back into your CSV. No live Business Central link.
+7. **Bank → Actuals → Snapshots / Variance** — Bank extract is CSV on `/bank`.
 8. **AR / AP Review** — Full grids; Include/Exclude or Pay/Hold and cash dates rebuild the forecast immediately. Use **AR/AP Pivot Table** on each page; country colour chips.
+9. **Storage** — Rolled-off calendar weeks **plus** import-history snapshots (net/closing after each replace-import).
 
 ### Opening cash
 
 W1 opening = Setup. Later weeks = prior closing (workbook rollforward). Rising opening week-to-week means positive net, not a duplicated Setup balance.
+
+### Week rollforward
+
+When the calendar moves past the current W1 Monday (Australia/Sydney), the app advances the window automatically (on Setup / Actuals / Forecast load). Finished W1 is written to **Storage**, opening cash becomes that week’s closing, and planned/snapshot week columns shift left so old W2 becomes the new W1.
 
 ### Forecast layers (UI)
 
@@ -46,7 +51,8 @@ W1 opening = Setup. Later weeks = prior closing (workbook rollforward). Rising o
 | Bank | `/bank`, rules, flags, recon | Keyword categorisation |
 | Rules | `/rules` | Keywords + supplier currencies |
 | Actuals | `/actuals` | Closed-week SUMIFS by line |
-| Snapshots | `/snapshots` | Lock week columns |
+| Snapshots | `/snapshots` | Lock week columns (live 1–13) |
+| Storage | `/storage` | Permanent finished-week archive (no delete) |
 | Variance | `/variance` | Signs + % of forecast |
 | Detail1/2 | — | Excel pivot drill caches; not ported |
 

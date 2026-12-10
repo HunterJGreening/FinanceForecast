@@ -46,15 +46,10 @@ export function DataRibbon() {
           </button>
           <button
             type="button"
-            disabled={busy}
             className={chip}
-            onClick={() =>
-              void run(async () => {
-                await api.importBc();
-              }, "BC refreshed")
-            }
+            onClick={() => router.push("/data-sources")}
           >
-            Refresh BC
+            Upload CSV
           </button>
           <button
             type="button"

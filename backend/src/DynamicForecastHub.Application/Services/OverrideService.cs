@@ -123,6 +123,9 @@ public sealed class OverrideService(IAppDbContext db, IAuditService audit, ISetu
 
         var categories = await setupService.GetCategorySetAsync(cancellationToken);
         var apByLine = categories.PaymentKeys.ToDictionary(k => k, _ => new decimal[13], StringComparer.OrdinalIgnoreCase);
+        // If every payment category is hidden, keep a bucket so orphaned AP amounts do not throw.
+        if (apByLine.Count == 0)
+            apByLine[CashflowLineItemCatalog.ApDefaultKey] = new decimal[13];
         decimal apBeyond = 0, apHold = 0;
         foreach (var item in apItems)
         {
@@ -132,9 +135,9 @@ public sealed class OverrideService(IAppDbContext db, IAuditService audit, ISetu
                 apHold += item.OutstandingAud ?? item.RemainingAmount;
                 continue;
             }
-            var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
-                ov?.LineItemKey ?? CashflowLineItemCatalog.ApDefaultKey);
-            if (!apByLine.ContainsKey(lineKey)) lineKey = CashflowLineItemCatalog.ApDefaultKey;
+            var lineKey = categories.ResolveApLineKey(ov?.LineItemKey);
+            if (!apByLine.ContainsKey(lineKey))
+                lineKey = apByLine.Keys.First();
             var cashDate = ov?.PayDate ?? item.DueDate.AddDays(setup.ApLagDays);
             if (cashDate < setup.Week1Commencing) cashDate = setup.Week1Commencing;
             var week = setup.WeekForCashDate(cashDate);

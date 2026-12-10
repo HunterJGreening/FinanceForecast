@@ -15,6 +15,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
     }
 
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
     public DbSet<BcCustomer> BcCustomers => Set<BcCustomer>();
     public DbSet<BcVendor> BcVendors => Set<BcVendor>();
@@ -38,6 +39,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
     public DbSet<BankTransaction> BankTransactions => Set<BankTransaction>();
     public DbSet<BankCategorisationRule> BankCategorisationRules => Set<BankCategorisationRule>();
     public DbSet<ForecastSnapshot> ForecastSnapshots => Set<ForecastSnapshot>();
+    public DbSet<FinanceHistoryWeek> FinanceHistoryWeeks => Set<FinanceHistoryWeek>();
     public DbSet<FxRate> FxRates => Set<FxRate>();
     public DbSet<SupplierCurrencyRule> SupplierCurrencyRules => Set<SupplierCurrencyRule>();
 
@@ -73,6 +75,16 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.CardLast4).HasMaxLength(4);
             e.Property(x => x.BillingName).HasMaxLength(256);
             e.Property(x => x.PasswordResetTokenHash).HasMaxLength(128);
+            e.Property(x => x.EmailConfirmTokenHash).HasMaxLength(128);
+            e.Property(x => x.MfaSecretProtected).HasMaxLength(512);
+        });
+
+        modelBuilder.Entity<RefreshToken>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.OwnerUserId);
+            e.Property(x => x.TokenHash).HasMaxLength(128);
         });
 
         modelBuilder.Entity<ImportBatch>(e =>
@@ -80,6 +92,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Status).HasMaxLength(64);
             e.Property(x => x.Source).HasMaxLength(128);
+            e.Property(x => x.FileName).HasMaxLength(512);
             e.HasIndex(x => x.OwnerUserId);
             e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
         });
@@ -87,50 +100,60 @@ public sealed class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<BcCustomer>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId })
+                .IsUnique()
+                .HasFilter("\"IsLive\" = TRUE");
             e.Property(x => x.ExternalId).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(256);
             e.Property(x => x.CreditLimit).HasPrecision(18, 2);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<BcVendor>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId })
+                .IsUnique()
+                .HasFilter("\"IsLive\" = TRUE");
             e.Property(x => x.ExternalId).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(256);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<BcSalesInvoice>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId })
+                .IsUnique()
+                .HasFilter("\"IsLive\" = TRUE");
             e.Property(x => x.Amount).HasPrecision(18, 2);
             e.Property(x => x.RemainingAmount).HasPrecision(18, 2);
             e.Property(x => x.InvoiceNumber).HasMaxLength(64);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<BcPurchaseInvoice>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId })
+                .IsUnique()
+                .HasFilter("\"IsLive\" = TRUE");
             e.Property(x => x.Amount).HasPrecision(18, 2);
             e.Property(x => x.RemainingAmount).HasPrecision(18, 2);
             e.Property(x => x.InvoiceNumber).HasMaxLength(64);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<BcGlEntry>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.OwnerUserId, x.ExternalId })
+                .IsUnique()
+                .HasFilter("\"IsLive\" = TRUE");
             e.Property(x => x.Amount).HasPrecision(18, 2);
             e.Property(x => x.AccountCode).HasMaxLength(32);
             e.Property(x => x.Category).HasMaxLength(32);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<ArOpenItem>(e =>
@@ -146,7 +169,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.Country).HasMaxLength(16);
             e.Property(x => x.LineItemKey).HasMaxLength(64);
             e.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(32);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<ApOpenItem>(e =>
@@ -161,7 +184,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.Property(x => x.FxStatus).HasMaxLength(32);
             e.Property(x => x.Country).HasMaxLength(16);
             e.Property(x => x.ReviewStatus).HasConversion<string>().HasMaxLength(32);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<ValidationResult>(e =>
@@ -179,7 +202,7 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.OpeningCash).HasPrecision(18, 2);
             e.HasMany(x => x.Lines).WithOne(x => x.ForecastRun!).HasForeignKey(x => x.ForecastRunId);
-            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId && x.IsLive);
         });
 
         modelBuilder.Entity<ForecastLine>(e =>
@@ -338,6 +361,18 @@ public sealed class AppDbContext : DbContext, IAppDbContext
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.OwnerUserId, x.WeekNumber }).IsUnique();
             e.Property(x => x.LockedBy).HasMaxLength(128);
+            e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
+        });
+
+        modelBuilder.Entity<FinanceHistoryWeek>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.OwnerUserId, x.WeekCommencing }).IsUnique();
+            e.Property(x => x.OpeningCash).HasPrecision(18, 2);
+            e.Property(x => x.ClosingCash).HasPrecision(18, 2);
+            e.Property(x => x.NetCash).HasPrecision(18, 2);
+            e.Property(x => x.Source).HasMaxLength(32);
+            e.Property(x => x.ClosedBy).HasMaxLength(128);
             e.HasQueryFilter(x => x.OwnerUserId == _ownerUserId);
         });
     }

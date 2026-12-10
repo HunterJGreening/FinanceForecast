@@ -469,7 +469,7 @@ function WidgetBody({
                   name="Closing cash"
                   stroke="#c7a65e"
                   strokeWidth={2.5}
-                  dot={{ r: 3, fill: "#c7a65e" }}
+                  dot={false}
                 />
               ) : null}
             </ComposedChart>

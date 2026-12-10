@@ -41,6 +41,7 @@ const moreNavGroups: { title: string; items: { href: string; label: string }[] }
       { href: "/data-sources", label: "Data Sources" },
       { href: "/edit-columns", label: "Edit Columns" },
       { href: "/setup", label: "Setup" },
+      { href: "/storage", label: "Storage" },
       { href: "/audit", label: "Audit" },
       { href: "/profile", label: "Profile" },
     ],
@@ -153,8 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     className="block w-full px-3 py-2.5 text-left text-sm text-foreground hover:bg-surface"
                     onClick={() => {
-                      logout();
-                      router.replace("/");
+                      void logout().then(() => router.replace("/"));
                     }}
                   >
                     Sign out

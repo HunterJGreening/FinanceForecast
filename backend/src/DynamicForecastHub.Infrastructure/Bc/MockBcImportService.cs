@@ -9,7 +9,7 @@ public sealed class MockBcImportService(IOpenItemImportWriter writer) : IMockBcI
     {
         await writer.ClearOperationalDatasetAsync(cancellationToken);
 
-        var batch = await writer.BeginBatchAsync("MockBusinessCentral", cancellationToken);
+        var batch = await writer.BeginBatchAsync("MockBusinessCentral", cancellationToken: cancellationToken);
         var asOf = DateOnly.FromDateTime(DateTime.UtcNow.Date);
         var demo = DemoBcData.Build(asOf);
 

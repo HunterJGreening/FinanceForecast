@@ -74,6 +74,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal?>("OutstandingAud")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -219,6 +222,32 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<DateTimeOffset?>("EmailConfirmExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EmailConfirmTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LockoutEndUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("MfaEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MfaRecoveryCodeHashesJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("MfaSecretProtected")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -319,6 +348,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.Property<string>("InvoiceNumber")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("LineItemKey")
                         .HasMaxLength(64)
@@ -561,6 +593,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -579,7 +614,8 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "ExternalId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsLive\" = TRUE");
 
                     b.ToTable("BcCustomers");
                 });
@@ -615,6 +651,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
@@ -628,7 +667,8 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "ExternalId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsLive\" = TRUE");
 
                     b.ToTable("BcGlEntries");
                 });
@@ -665,6 +705,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
@@ -691,7 +734,8 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "ExternalId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsLive\" = TRUE");
 
                     b.ToTable("BcPurchaseInvoices");
                 });
@@ -736,6 +780,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
@@ -754,7 +801,8 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "ExternalId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsLive\" = TRUE");
 
                     b.ToTable("BcSalesInvoices");
                 });
@@ -776,6 +824,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -794,9 +845,59 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerUserId", "ExternalId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsLive\" = TRUE");
 
                     b.ToTable("BcVendors");
+                });
+
+            modelBuilder.Entity("DynamicForecastHub.Domain.Entities.FinanceHistoryWeek", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AmountsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<decimal>("ClosingCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("NetCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("OpeningCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateOnly>("WeekCommencing")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId", "WeekCommencing")
+                        .IsUnique();
+
+                    b.ToTable("FinanceHistoryWeeks");
                 });
 
             modelBuilder.Entity("DynamicForecastHub.Domain.Entities.ForecastAdjustment", b =>
@@ -940,6 +1041,9 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                     b.Property<string>("CreatedBy")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("IsLive")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
@@ -1141,11 +1245,21 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CashflowSnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("CustomerCount")
                         .HasColumnType("integer");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
 
                     b.Property<int>("GlEntryCount")
                         .HasColumnType("integer");
@@ -1260,6 +1374,42 @@ namespace DynamicForecastHub.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("RecurringAmounts");
+                });
+
+            modelBuilder.Entity("DynamicForecastHub.Domain.Entities.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReplacedByTokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("RefreshTokens");
                 });
 
             modelBuilder.Entity("DynamicForecastHub.Domain.Entities.SupplierCurrencyRule", b =>

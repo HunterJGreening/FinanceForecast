@@ -24,7 +24,6 @@ import { cn, formatAud, formatDate } from "@/lib/utils";
 const WEEK_GRID =
   "grid w-max min-w-full grid-cols-[minmax(6.75rem,9.5rem)_repeat(13,minmax(5.5rem,1fr))_minmax(5.75rem,1fr)]";
 import { Button } from "@/components/ui/button";
-import { CategoriesManager } from "@/components/categories-manager";
 import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel } from "@/components/ui/panel";
 import { ControlChip, ControlGroup, ViewControlsBar } from "@/components/view-controls";
@@ -150,16 +149,13 @@ type PushFileKind = "csv" | "xlsx";
 function activePushKind(status: DataSourceStatusDto | null): PushFileKind | "other" | null {
   if (!status) return null;
   if (status.activeSource === "PaymentHistoryCsv") return "csv";
-  if (status.activeSource === "ExcelUpload") return "xlsx";
-  if (status.activeSource === "BusinessCentral" || status.activeSource === "MockBusinessCentral")
-    return "other";
+  if (status.activeSource === "MockBusinessCentral") return "other";
   return null;
 }
 
 function uploadedPushKind(name: string): PushFileKind | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".csv") || lower.endsWith(".txt")) return "csv";
-  if (lower.endsWith(".xlsx")) return "xlsx";
   return null;
 }
 
@@ -215,7 +211,6 @@ export default function ForecastsPage() {
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>(() =>
     CASHFLOW_LINE_KEYS.map((key) => ({ key, label: CASHFLOW_LINE_LABELS[key] })),
   );
-  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -278,7 +273,7 @@ export default function ForecastsPage() {
   /** Expanded Customer receipts / Suppliers rows keyed as `${layerId}:${categoryKey}`. */
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
   const [adjustLineId, setAdjustLineId] = useState<string | null>(null);
-  const [adjustLabel, setAdjustLabel] = useState("");
+  const [adjustLabel] = useState("");
   const [adjustWeek, setAdjustWeek] = useState(1);
   const [newAmount, setNewAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -722,7 +717,7 @@ export default function ForecastsPage() {
     });
   }
 
-  /** Pull source data: BC when connected, otherwise choose the original CSV/Excel file. */
+  /** Pull source data: user re-selects the payment CSV (browser cannot re-read the last path). */
   async function pullFile() {
     setError(null);
     setUpdateMessage(null);
@@ -731,22 +726,6 @@ export default function ForecastsPage() {
       const status = await api.dataSourceStatus();
       setSourceStatus(status);
       setSourceLoaded(true);
-      const active = status.activeSource ?? "";
-      const useBc =
-        active === "BusinessCentral" ||
-        (status.bcConnected && active !== "ExcelUpload" && active !== "PaymentHistoryCsv");
-      if (useBc) {
-        const batch = await api.importBc();
-        notifyForecastRun();
-        setLoading(true);
-        await refreshSource();
-        await load();
-        setUpdateMessage(
-          `Pull file — Business Central: ${batch.salesInvoiceCount} AR, ${batch.purchaseInvoiceCount} AP.`,
-        );
-        return;
-      }
-      // Browser cannot re-read the last path — user picks the original file again.
       pullFileRef.current?.click();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Pull file failed");
@@ -762,33 +741,17 @@ export default function ForecastsPage() {
     setError(null);
     setUpdateMessage(null);
     try {
-      if (kind === "xlsx") {
-        const ar = await api.commitExcel("ar", file);
-        let apCount = 0;
-        try {
-          const ap = await api.commitExcel("ap", file);
-          apCount = ap.purchaseInvoiceCount;
-        } catch {
-          // Workbook may be AR-only.
-        }
-        notifyForecastRun();
-        setLoading(true);
-        await refreshSource();
-        await load();
-        setUpdateMessage(
-          `Pull file — ${file.name}: ${ar.salesInvoiceCount} AR, ${apCount} AP.`,
-        );
-      } else if (kind === "csv") {
+      if (kind === "csv") {
         const batch = await api.commitPaymentCsv(file, 400, "both", "all");
         notifyForecastRun();
         setLoading(true);
         await refreshSource();
         await load();
         setUpdateMessage(
-          `Pull file — ${file.name}: ${batch.salesInvoiceCount} AR, ${batch.purchaseInvoiceCount} AP.`,
+          `Pull file — ${file.name}: ${batch.salesInvoiceCount} AR, ${batch.purchaseInvoiceCount} AP (prior live data archived).`,
         );
       } else {
-        setError("Choose a .csv or .xlsx file to pull.");
+        setError("Choose a .csv payment file to pull.");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Pull file failed");
@@ -1378,14 +1341,6 @@ export default function ForecastsPage() {
               </Button>
               <Button
                 variant="secondary"
-                disabled={busy}
-                title="Rename, hide, or add payment/receipt categories (Sundry, Payroll, Rent…)"
-                onClick={() => setCategoriesOpen(true)}
-              >
-                Edit categories
-              </Button>
-              <Button
-                variant="secondary"
                 onClick={() => void pullFile()}
                 disabled={busy}
                 title="Pull AR/AP from Business Central or choose the original CSV/Excel file"
@@ -1409,7 +1364,7 @@ export default function ForecastsPage() {
               <input
                 ref={pullFileRef}
                 type="file"
-                accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".csv,.txt,text/csv"
                 className="hidden"
                 onChange={(e) => void onPullFileChosen(e.target.files?.[0] ?? null)}
               />
@@ -3110,13 +3065,6 @@ export default function ForecastsPage() {
         </Modal>
       ) : null}
 
-      <CategoriesManager
-        open={categoriesOpen}
-        onClose={() => {
-          setCategoriesOpen(false);
-          void load();
-        }}
-      />
     </div>
   );
 }

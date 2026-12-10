@@ -323,7 +323,7 @@ public sealed class ExcelImportService(
         else
             await writer.ClearOperationalDatasetAsync(cancellationToken);
 
-        var batch = await writer.BeginBatchAsync("ExcelUpload", cancellationToken);
+        var batch = await writer.BeginBatchAsync("ExcelUpload", cancellationToken: cancellationToken);
         try
         {
             var asOf = DateOnly.FromDateTime(DateTime.UtcNow.Date);
@@ -353,7 +353,7 @@ public sealed class ExcelImportService(
         else
             await writer.ClearOperationalDatasetAsync(cancellationToken);
 
-        var batch = await writer.BeginBatchAsync("ExcelUpload", cancellationToken);
+        var batch = await writer.BeginBatchAsync("ExcelUpload", cancellationToken: cancellationToken);
         try
         {
             var asOf = DateOnly.FromDateTime(DateTime.UtcNow.Date);

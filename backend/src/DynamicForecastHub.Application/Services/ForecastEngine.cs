@@ -2,6 +2,7 @@ using DynamicForecastHub.Application.Abstractions;
 using DynamicForecastHub.Domain.Entities;
 using DynamicForecastHub.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicForecastHub.Application.Services;
 
@@ -14,12 +15,16 @@ public sealed class ForecastEngine(
     IAuditService audit,
     ISetupService setupService,
     IRecurringService recurring,
-    IFxService fxService) : IForecastEngine
+    IFxService fxService,
+    IServiceProvider services) : IForecastEngine
 {
     private const int WeekCount = 13;
 
     public async Task<ForecastRun> RunAsync(string actor, CancellationToken cancellationToken = default)
     {
+        var roll = services.GetRequiredService<IWeekWindowRollService>();
+        await roll.EnsureWindowCurrentAsync(actor, rebuildForecast: false, cancellationToken);
+
         var setup = await setupService.GetEntityAsync(cancellationToken);
         var asOf = setup.Week1Commencing;
         var openingCash = setup.OpeningCash;
@@ -35,8 +40,6 @@ public sealed class ForecastEngine(
         var ar = await db.ArOpenItems.ToListAsync(cancellationToken);
         var ap = await db.ApOpenItems.ToListAsync(cancellationToken);
         var categories = await setupService.GetCategorySetAsync(cancellationToken);
-        var receiptKeys = new HashSet<string>(categories.ReceiptKeys, StringComparer.OrdinalIgnoreCase);
-        var paymentKeys = new HashSet<string>(categories.PaymentKeys, StringComparer.OrdinalIgnoreCase);
 
         var run = new ForecastRun
         {
@@ -58,10 +61,7 @@ public sealed class ForecastEngine(
             if (week is null) continue;
 
             var amount = Math.Round(item.OutstandingAud ?? item.RemainingAmount, 2);
-            var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
-                ov?.LineItemKey ?? item.LineItemKey ?? "customer_receipts");
-            if (!receiptKeys.Contains(lineKey))
-                lineKey = "customer_receipts";
+            var lineKey = categories.ResolveArLineKey(ov?.LineItemKey ?? item.LineItemKey);
 
             run.Lines.Add(MakeLine(
                 setup, week.Value, scenario, ForecastFlow.Inflow, ForecastCategory.Revenue,
@@ -77,10 +77,7 @@ public sealed class ForecastEngine(
             apOverrides.TryGetValue(item.InvoiceNumber, out var ov);
             if (ov?.PayStatus == "Hold") continue;
 
-            var lineKey = CashflowLineItemCatalog.MigrateLegacyKey(
-                ov?.LineItemKey ?? CashflowLineItemCatalog.ApDefaultKey);
-            if (!paymentKeys.Contains(lineKey))
-                lineKey = CashflowLineItemCatalog.ApDefaultKey;
+            var lineKey = categories.ResolveApLineKey(ov?.LineItemKey);
 
             var cashDate = ov?.PayDate ?? item.DueDate.AddDays(setup.ApLagDays);
             if (cashDate < setup.Week1Commencing) cashDate = setup.Week1Commencing;
@@ -236,7 +233,9 @@ public sealed class ForecastEngine(
         var pipe = line.SourceType.IndexOf('|');
         return pipe >= 0 && pipe < line.SourceType.Length - 1
             ? line.SourceType[(pipe + 1)..]
-            : line.Flow == ForecastFlow.Inflow ? "customer_receipts" : CashflowLineItemCatalog.ApDefaultKey;
+            : line.Flow == ForecastFlow.Inflow
+                ? CashflowLineItemCatalog.ArDefaultKey
+                : CashflowLineItemCatalog.ApDefaultKey;
     }
 
     private sealed class StringPairComparer : IEqualityComparer<(string Party, string Key)>

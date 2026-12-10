@@ -1,8 +1,12 @@
 using System.Text;
+using System.Threading.RateLimiting;
+using DynamicForecastHub.Api.Auth;
 using DynamicForecastHub.Application;
 using DynamicForecastHub.Infrastructure;
 using DynamicForecastHub.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
@@ -10,14 +14,22 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.UseUrls("http://0.0.0.0:5289");
 
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Jwt:Key must be configured outside Development.");
+    jwtKey = "dev-only-change-me-dynamic-forecast-hub-32chars!";
+    Console.WriteLine("WARNING: Using development JWT key. Set Jwt__Key for anything beyond local demo.");
+}
+
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "DynamicForecastHub";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "DynamicForecastHub";
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
-
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? "dev-only-change-me-dynamic-forecast-hub-32chars!";
-var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "DynamicForecastHub";
-var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "DynamicForecastHub";
+builder.Services.AddScoped<AuthCookieService>();
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -33,8 +45,55 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ClockSkew = TimeSpan.FromMinutes(2),
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                if (string.IsNullOrEmpty(context.Token)
+                    && context.Request.Cookies.TryGetValue(AuthCookieNames.Access, out var cookieToken))
+                {
+                    context.Token = cookieToken;
+                }
+                return Task.CompletedTask;
+            },
+        };
     });
-builder.Services.AddAuthorization();
+
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            ip,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            });
+    });
+    options.AddPolicy("auth-strict", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"strict:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 8,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            });
+    });
+});
 
 builder.Services.AddControllers()
     .AddJsonOptions(o =>
@@ -49,11 +108,11 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "Dynamic Forecast Hub API",
         Version = "v1",
-        Description = "JWT bearer auth. Register/login via /api/auth. Each user has an isolated dataset."
+        Description = "Cookie/JWT auth via /api/auth. Each user has an isolated dataset."
     });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
-        Description = "JWT Authorization header using the Bearer scheme.",
+        Description = "JWT Authorization header using the Bearer scheme (optional when using cookies).",
         Name = "Authorization",
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.Http,
@@ -62,42 +121,46 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
+var frontendOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
+    ?? ["http://localhost:43127", "http://127.0.0.1:43127"];
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
-        policy.SetIsOriginAllowed(origin =>
-            {
-                if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
-                if (uri.Scheme != "http" && uri.Scheme != "https") return false;
-                if (uri.Host is "localhost" or "127.0.0.1" or "::1") return true;
-                if (System.Net.IPAddress.TryParse(uri.Host, out var ip))
-                {
-                    var bytes = ip.GetAddressBytes();
-                    if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                    {
-                        return bytes[0] == 10
-                            || (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31)
-                            || (bytes[0] == 192 && bytes[1] == 168);
-                    }
-                }
-                return false;
-            })
+        policy.WithOrigins(frontendOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
+            .AllowCredentials()
             .WithExposedHeaders("X-Rows-Updated", "Content-Disposition"));
 });
 
 var app = builder.Build();
 
-app.UseSwagger();
-app.UseSwaggerUI();
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    context.Response.Headers["Content-Security-Policy"] =
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+    await next();
+});
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", mode = "jwt" }));
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", mode = "jwt-cookie" }))
+    .AllowAnonymous();
 
 try
 {

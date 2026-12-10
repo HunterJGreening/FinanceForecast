@@ -11,4 +11,5 @@ public class BcCustomer : IOwnedEntity
     public int AvgPaymentDays { get; set; }
     public string SourcePayloadJson { get; set; } = "{}";
     public Guid? ImportBatchId { get; set; }
+    public bool IsLive { get; set; } = true;
 }

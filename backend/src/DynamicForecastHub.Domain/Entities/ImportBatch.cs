@@ -14,4 +14,9 @@ public class ImportBatch : IOwnedEntity
     public int PurchaseInvoiceCount { get; set; }
     public int GlEntryCount { get; set; }
     public string? Message { get; set; }
+    public string? FileName { get; set; }
+    /// <summary>When this batch's live data was superseded by a newer import.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+    /// <summary>Weekly cashflow totals captured at archive time (JSON).</summary>
+    public string? CashflowSnapshotJson { get; set; }
 }

@@ -1,21 +1,9 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5289";
+/** Empty = same-origin /api (Next rewrite). Direct API URL still supported for tooling. */
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
-  }
-}
-
-export function authHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem("dfh.auth.session");
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as { token?: string };
-    if (!parsed?.token) return {};
-    return { Authorization: `Bearer ${parsed.token}` };
-  } catch {
-    return {};
   }
 }
 
@@ -30,10 +18,30 @@ async function parseErrorMessage(res: Response): Promise<string> {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...authHeaders(),
   };
   if (init?.headers) {
     Object.assign(headers, init.headers as Record<string, string>);
@@ -42,8 +50,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers,
+    credentials: "include",
     cache: "no-store",
   });
+
+  if (res.status === 401 && !retried && !path.startsWith("/api/auth/")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) return request<T>(path, init, true);
+  }
 
   if (!res.ok) {
     throw new ApiError(res.status, await parseErrorMessage(res));
@@ -53,13 +67,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export type AuthTokenResponse = {
-  token: string;
+export type AuthSessionPayload = {
   userId: string;
   email: string;
   displayName: string;
   phoneNumber?: string | null;
   subscriptionPlan: string;
+  mfaEnabled?: boolean;
+  emailConfirmed?: boolean;
+};
+
+export type AuthLoginResponse = {
+  mfaRequired: boolean;
+  mfaToken?: string | null;
+  session?: AuthSessionPayload | null;
+};
+
+export type AuthRegisterResponse = {
+  message: string;
+  requiresEmailConfirmation: boolean;
 };
 
 export type AuthMeResponse = {
@@ -68,13 +94,8 @@ export type AuthMeResponse = {
   displayName: string;
   phoneNumber?: string | null;
   subscriptionPlan: string;
-  paymentMethod?: {
-    brand?: string | null;
-    last4?: string | null;
-    expMonth?: number | null;
-    expYear?: number | null;
-    billingName?: string | null;
-  } | null;
+  mfaEnabled: boolean;
+  emailConfirmed: boolean;
 };
 
 export type ReviewStatus = "Pending" | "Accepted" | "Flagged";
@@ -94,6 +115,32 @@ export interface ImportBatch {
   purchaseInvoiceCount: number;
   glEntryCount: number;
   message?: string;
+  fileName?: string | null;
+  archivedAt?: string | null;
+  cashflowSnapshotJson?: string | null;
+}
+
+export interface ImportHistorySummaryDto {
+  batchId: string;
+  startedAt: string;
+  completedAt?: string | null;
+  archivedAt?: string | null;
+  source: string;
+  fileName?: string | null;
+  status: string;
+  salesInvoiceCount: number;
+  purchaseInvoiceCount: number;
+  openingCash?: number | null;
+  closingCash?: number | null;
+  netCash?: number | null;
+  hasSnapshot: boolean;
+}
+
+export interface ImportHistoryDetailDto extends ImportHistorySummaryDto {
+  message?: string | null;
+  archivedArCount: number;
+  archivedApCount: number;
+  weekTotals: Record<string, number>;
 }
 
 export interface ArOpenItem {
@@ -303,24 +350,6 @@ export interface CashflowSheetDto {
   contributors: CashflowContributorDto[];
 }
 
-export interface PlannedCashCategoryDto {
-  categoryKey: string;
-  label: string;
-  flow: ForecastFlow;
-  hint: string;
-}
-
-export interface PlannedCashAmountDto {
-  categoryKey: string;
-  week: number;
-  amount: number;
-}
-
-export interface PlannedCashSheetDto {
-  categories: PlannedCashCategoryDto[];
-  amounts: PlannedCashAmountDto[];
-}
-
 /** v2.2_AP_FX Setup!A21:A35 forecast line keys (excludes bank-only Ignore). */
 export const CASHFLOW_LINE_KEYS = [
   "customer_receipts",
@@ -468,14 +497,6 @@ export interface AuditEvent {
   detailsJson: string;
 }
 
-export interface PipelineStatus {
-  stage: string;
-  stages: string[];
-  lastImportAt?: string;
-  pendingReviews: number;
-  lastForecastAt?: string;
-}
-
 export const api = {
   authRegister: (body: {
     email: string;
@@ -483,20 +504,13 @@ export const api = {
     phoneNumber: string;
     displayName?: string;
     subscriptionPlan?: string;
-    paymentMethod: {
-      cardNumber: string;
-      expMonth: string;
-      expYear: string;
-      cvc: string;
-      billingName: string;
-    };
   }) =>
-    request<AuthTokenResponse>("/api/auth/register", {
+    request<AuthRegisterResponse>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   authLogin: (body: { email: string; password: string }) =>
-    request<AuthTokenResponse>("/api/auth/login", {
+    request<AuthLoginResponse>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -510,9 +524,41 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  authConfirmEmail: (body: { email: string; token: string }) =>
+    request<{ message: string }>("/api/auth/confirm-email", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authResendConfirmation: (body: { email: string }) =>
+    request<{ message: string }>("/api/auth/resend-confirmation", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authRefresh: () =>
+    request<AuthLoginResponse>("/api/auth/refresh", { method: "POST" }),
+  authLogout: () =>
+    request<{ message: string }>("/api/auth/logout", { method: "POST" }),
   authMe: () => request<AuthMeResponse>("/api/auth/me"),
+  authMfaSetup: () =>
+    request<{ sharedKey: string; authenticatorUri: string }>("/api/auth/mfa/setup", {
+      method: "POST",
+    }),
+  authMfaEnable: (body: { code: string }) =>
+    request<{ recoveryCodes: string[] }>("/api/auth/mfa/enable", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authMfaDisable: (body: { password: string; code: string }) =>
+    request<{ message: string }>("/api/auth/mfa/disable", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  authMfaVerify: (body: { mfaToken: string; code: string }) =>
+    request<AuthLoginResponse>("/api/auth/mfa/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   health: () => request<{ status: string }>("/api/health"),
-  pipeline: () => request<PipelineStatus>("/api/pipeline/status"),
   runImport: () => request<ImportBatch>("/api/imports/run", { method: "POST" }),
   listImports: () => request<ImportBatch[]>("/api/imports"),
   latestImport: () => request<ImportBatch>("/api/imports/latest"),
@@ -532,17 +578,6 @@ export const api = {
     request<CashflowSheetDto>(
       `/api/forecasts/latest/cashflow?scenario=${scenario}&layer=${layer}`,
     ),
-  getPlannedCash: () => request<PlannedCashSheetDto>("/api/forecasts/planned-cash"),
-  setPlannedCash: (body: {
-    categoryKey: string;
-    amount: number;
-    week?: number;
-    repeatWeekly?: boolean;
-  }) =>
-    request<PlannedCashSheetDto>("/api/forecasts/planned-cash", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   /** Fresh schedule workbook (fallback). Prefer pushSpreadsheet. */
   scheduleExcelUrl: (scenario: ForecastScenario = "Expected") =>
     `${API_URL}/api/forecasts/latest/schedule.xlsx?scenario=${scenario}`,
@@ -558,7 +593,7 @@ export const api = {
       `${API_URL}/api/forecasts/latest/schedule/push-excel?scenario=${scenario}&side=${side}`,
       {
         method: "POST",
-        headers: { ...authHeaders() },
+        credentials: "include",
         body: form,
         cache: "no-store",
       },
@@ -602,22 +637,6 @@ export const api = {
   lineage: (entityType: string, id: string) =>
     request<LineagePathDto>(`/api/lineage/${entityType}/${id}`),
   audit: (take = 100) => request<AuditEvent[]>(`/api/audit?take=${take}`),
-  getBcSettings: () => request<BusinessCentralSettingsDto>("/api/data-sources/bc-settings"),
-  saveBcSettings: (body: BusinessCentralSettingsUpdate) =>
-    request<BusinessCentralSettingsDto>("/api/data-sources/bc-settings", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
-  testBc: () =>
-    request<{ ok: boolean; message: string }>("/api/data-sources/bc/test", { method: "POST" }),
-  importBc: () => request<ImportBatch>("/api/data-sources/bc/import", { method: "POST" }),
-  bcFieldMap: () => request<BcFieldMapResponse>("/api/data-sources/bc/field-map"),
-  excelTemplateUrl: (kind: "ar" | "ap") =>
-    `${API_URL}/api/data-sources/excel/templates/${kind}`,
-  previewExcel: (kind: "ar" | "ap", file: File, options?: ExcelImportClientOptions) =>
-    uploadForm<ExcelPreviewResult>(`/api/data-sources/excel/${kind}/preview`, file, excelFormExtras(options)),
-  commitExcel: (kind: "ar" | "ap", file: File, options?: ExcelImportClientOptions) =>
-    uploadForm<ImportBatch>(`/api/data-sources/excel/${kind}`, file, excelFormExtras(options)),
   previewPaymentCsv: (
     file: File,
     side: "ar" | "ap" | "both" = "both",
@@ -647,8 +666,9 @@ export const api = {
   dataSourceStatus: () => request<DataSourceStatusDto>("/api/data-sources/status"),
   disconnectCsv: () =>
     request<DataSourceStatusDto>("/api/data-sources/csv/payments/disconnect", { method: "POST" }),
-  disconnectBc: () =>
-    request<DataSourceStatusDto>("/api/data-sources/bc/disconnect", { method: "POST" }),
+  importHistory: () => request<ImportHistorySummaryDto[]>("/api/imports/history"),
+  importHistoryDetail: (batchId: string) =>
+    request<ImportHistoryDetailDto>(`/api/imports/history/${batchId}`),
 
   getSetup: () => request<ForecastSetupDto>("/api/setup"),
   updateSetup: (body: Partial<UpdateForecastSetupRequest>) =>
@@ -777,6 +797,9 @@ export const api = {
     request<SnapshotsSheetDto>(`/api/snapshots/${weekNumber}/lock`, { method: "POST" }),
   unlockSnapshot: (weekNumber: number) =>
     request<SnapshotsSheetDto>(`/api/snapshots/${weekNumber}/unlock`, { method: "POST" }),
+  listFinanceHistory: () => request<FinanceHistoryWeekSummaryDto[]>("/api/history"),
+  getFinanceHistoryWeek: (weekCommencing: string) =>
+    request<FinanceHistoryWeekDetailDto>(`/api/history/${weekCommencing}`),
   getVariance: () => request<VarianceSheetDto>("/api/variance"),
   getApPivot: () => request<ApPivotDto>("/api/pivot/ap"),
   getArPivot: () => request<ArPivotDto>("/api/pivot/ar"),
@@ -801,6 +824,7 @@ export interface ForecastSetupDto {
     bankOnly: boolean;
     isCustom?: boolean;
     hidden?: boolean;
+    required?: boolean;
   }[];
   customLineItems?: { key: string; label: string; flow: ForecastFlow }[];
   hiddenLineItemKeys?: string[];
@@ -1018,6 +1042,21 @@ export interface ActualsSheetDto {
   bankLineCountsOpenWeeks: (number | null)[];
 }
 
+export interface FinanceHistoryWeekSummaryDto {
+  id: string;
+  weekCommencing: string;
+  openingCash: number;
+  closingCash: number;
+  netCash: number;
+  source: string;
+  closedAt: string;
+  closedBy: string;
+}
+
+export interface FinanceHistoryWeekDetailDto extends FinanceHistoryWeekSummaryDto {
+  amounts: Record<string, number>;
+}
+
 export interface SnapshotsSheetDto {
   weekCommencingDates: string[];
   statuses: string[];
@@ -1049,22 +1088,6 @@ export interface ArPivotDto {
   rows: { customerName: string; weeks: number[]; beyond: number; total: number }[];
 }
 
-export interface BusinessCentralSettingsDto {
-  tenantId: string;
-  environment: string;
-  companyId: string;
-  clientId: string;
-  hasClientSecret: boolean;
-}
-
-export interface BusinessCentralSettingsUpdate {
-  tenantId: string;
-  environment: string;
-  companyId: string;
-  clientId: string;
-  clientSecret?: string;
-}
-
 export interface FieldMappingDto {
   targetField: string;
   cashflowRole: string;
@@ -1072,32 +1095,6 @@ export interface FieldMappingDto {
   sample?: string | null;
   required: boolean;
   mapped: boolean;
-}
-
-export interface ExcelSheetInfo {
-  name: string;
-  index: number;
-  usedRows: number;
-  usedCols: number;
-}
-
-export interface ExcelImportClientOptions {
-  sheetName?: string | null;
-  headerRow?: number;
-  /** targetField → raw source header */
-  mappings?: Record<string, string> | null;
-}
-
-export interface ExcelPreviewResult {
-  rowCount: number;
-  headers: string[];
-  sampleRows: Record<string, string>[];
-  errors: string[];
-  mappings: FieldMappingDto[];
-  sheets: ExcelSheetInfo[];
-  selectedSheet: string;
-  headerRow: number;
-  gridRows: string[][];
 }
 
 export interface PaymentCsvPreviewResult {
@@ -1109,12 +1106,6 @@ export interface PaymentCsvPreviewResult {
   classificationNotes: string[];
   errors: string[];
   mappings: FieldMappingDto[];
-}
-
-export interface BcFieldMapResponse {
-  description: string;
-  salesInvoiceMappings: FieldMappingDto[];
-  purchaseInvoiceMappings: FieldMappingDto[];
 }
 
 export interface DataSourceStatusDto {
@@ -1133,17 +1124,6 @@ export interface DataSourceStatusDto {
   latestBatch?: ImportBatch | null;
   excelFileName?: string | null;
   bankTransactionCount?: number;
-}
-
-function excelFormExtras(options?: ExcelImportClientOptions): Record<string, string> {
-  const extras: Record<string, string> = {};
-  if (!options) return extras;
-  if (options.sheetName) extras.sheetName = options.sheetName;
-  if (options.headerRow != null && options.headerRow > 0)
-    extras.headerRow = String(options.headerRow);
-  if (options.mappings && Object.keys(options.mappings).length > 0)
-    extras.mappings = JSON.stringify(options.mappings);
-  return extras;
 }
 
 export function mappingsToColumnMap(mappings: FieldMappingDto[]): Record<string, string> {
@@ -1166,7 +1146,7 @@ async function uploadForm<T>(
   }
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { ...authHeaders() },
+    credentials: "include",
     body: form,
     cache: "no-store",
   });

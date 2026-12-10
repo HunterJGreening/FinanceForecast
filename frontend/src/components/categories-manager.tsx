@@ -14,6 +14,7 @@ type EditableRow = {
   bankOnly: boolean;
   isCustom: boolean;
   hidden: boolean;
+  required: boolean;
 };
 
 function slugify(label: string) {
@@ -58,6 +59,10 @@ export function CategoriesManager({
               bankOnly: i.bankOnly,
               isCustom: Boolean(i.isCustom),
               hidden: Boolean(i.hidden),
+              required:
+                Boolean(i.required)
+                || i.key === "vendor_payments"
+                || i.key === "customer_receipts",
             })),
         );
       })
@@ -73,7 +78,8 @@ export function CategoriesManager({
     try {
       const nextLabels: Record<string, string> = { ...labels };
       for (const r of rows) {
-        if (!r.isCustom) nextLabels[r.key] = r.label.trim() || r.key;
+        if (!r.isCustom && !r.required) nextLabels[r.key] = r.label.trim() || r.key;
+        if (r.required) delete nextLabels[r.key];
       }
       const customLineItems = rows
         .filter((r) => r.isCustom)
@@ -82,7 +88,9 @@ export function CategoriesManager({
           label: r.label.trim() || r.key,
           flow: r.flow,
         }));
-      const hiddenLineItemKeys = rows.filter((r) => r.hidden && !r.isCustom).map((r) => r.key);
+      const hiddenLineItemKeys = rows
+        .filter((r) => r.hidden && !r.isCustom && !r.required)
+        .map((r) => r.key);
       // Custom rows that are "removed" are dropped from customLineItems entirely.
       await api.updateSetup({
         lineItemLabels: nextLabels,
@@ -119,6 +127,7 @@ export function CategoriesManager({
         bankOnly: false,
         isCustom: true,
         hidden: false,
+        required: false,
       },
     ]);
     setNewLabel("");
@@ -138,8 +147,8 @@ export function CategoriesManager({
         <div className="border-b border-border px-4 py-3">
           <h2 className="font-display text-lg font-semibold">Cashflow categories</h2>
           <p className="mt-0.5 text-xs text-muted">
-            Rename or hide rows like Sundry Payments, Payroll, Rent… or add your own (e.g. Utilities).{" "}
-            {visibleCount} visible on the grid.
+            Rename or hide optional rows, or add your own. Customer receipts and Vendor Payments are
+            required and locked. {visibleCount} visible on the grid.
           </p>
         </div>
 
@@ -156,9 +165,9 @@ export function CategoriesManager({
                     className="flex flex-wrap items-center gap-2 rounded border border-border/70 bg-white/80 px-2 py-1.5"
                   >
                     <input
-                      className="min-w-[10rem] flex-1 rounded border border-border px-2 py-1 text-sm"
+                      className="min-w-[10rem] flex-1 rounded border border-border px-2 py-1 text-sm disabled:bg-surface disabled:text-muted"
                       value={r.label}
-                      disabled={r.hidden && !r.isCustom}
+                      disabled={r.required || (r.hidden && !r.isCustom)}
                       onChange={(e) =>
                         setRows((prev) =>
                           prev.map((x) => (x.key === r.key ? { ...x, label: e.target.value } : x)),
@@ -168,8 +177,11 @@ export function CategoriesManager({
                     <span className="text-[10px] uppercase tracking-wide text-muted">
                       {r.flow === "Inflow" ? "In" : "Out"}
                       {r.isCustom ? " · custom" : ""}
+                      {r.required ? " · required" : ""}
                     </span>
-                    {r.isCustom ? (
+                    {r.required ? (
+                      <span className="text-xs text-muted">Locked</span>
+                    ) : r.isCustom ? (
                       <Button
                         variant="ghost"
                         disabled={busy}

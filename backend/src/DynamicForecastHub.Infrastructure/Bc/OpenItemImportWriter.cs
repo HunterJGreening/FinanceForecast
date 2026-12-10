@@ -11,13 +11,15 @@ public sealed class OpenItemImportWriter(AppDbContext db, IAuditService audit) :
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<ImportBatch> BeginBatchAsync(string source, CancellationToken cancellationToken = default)
+    public async Task<ImportBatch> BeginBatchAsync(
+        string source, string? fileName = null, CancellationToken cancellationToken = default)
     {
         var batch = new ImportBatch
         {
             Status = "Running",
             StartedAt = DateTimeOffset.UtcNow,
-            Source = source
+            Source = source,
+            FileName = string.IsNullOrWhiteSpace(fileName) ? null : fileName.Trim()
         };
         db.ImportBatches.Add(batch);
         await db.SaveChangesAsync(cancellationToken);
@@ -52,17 +54,7 @@ public sealed class OpenItemImportWriter(AppDbContext db, IAuditService audit) :
 
     public async Task ClearOperationalDatasetAsync(CancellationToken cancellationToken = default)
     {
-        await ClearForecastsAsync(cancellationToken);
-        db.ValidationResults.RemoveRange(db.ValidationResults);
-        db.ArOpenItems.RemoveRange(db.ArOpenItems);
-        db.ApOpenItems.RemoveRange(db.ApOpenItems);
-        db.BcSalesInvoices.RemoveRange(db.BcSalesInvoices);
-        db.BcPurchaseInvoices.RemoveRange(db.BcPurchaseInvoices);
-        db.BcCustomers.RemoveRange(db.BcCustomers);
-        db.BcVendors.RemoveRange(db.BcVendors);
-        db.BcGlEntries.RemoveRange(db.BcGlEntries);
-        db.HistoricalWeekStats.RemoveRange(db.HistoricalWeekStats);
-        await db.SaveChangesAsync(cancellationToken);
+        await ArchiveLiveDatasetAsync(archiveAr: true, archiveAp: true, archivePartiesAndGl: true, cancellationToken);
     }
 
     public async Task ReplaceHistoricalWeekStatsAsync(
@@ -76,32 +68,141 @@ public sealed class OpenItemImportWriter(AppDbContext db, IAuditService audit) :
 
     public async Task ClearArDatasetAsync(CancellationToken cancellationToken = default)
     {
-        await ClearForecastsAsync(cancellationToken);
-        db.ValidationResults.RemoveRange(
-            db.ValidationResults.Where(v => v.EntityType == nameof(LineageEntityType.ArOpenItem)
-                || v.EntityType == nameof(LineageEntityType.BcSalesInvoice)));
-        db.ArOpenItems.RemoveRange(db.ArOpenItems);
-        db.BcSalesInvoices.RemoveRange(db.BcSalesInvoices);
-        await db.SaveChangesAsync(cancellationToken);
+        await ArchiveLiveDatasetAsync(archiveAr: true, archiveAp: false, archivePartiesAndGl: false, cancellationToken);
     }
 
     public async Task ClearApDatasetAsync(CancellationToken cancellationToken = default)
     {
-        await ClearForecastsAsync(cancellationToken);
-        db.ValidationResults.RemoveRange(
-            db.ValidationResults.Where(v => v.EntityType == nameof(LineageEntityType.ApOpenItem)
-                || v.EntityType == nameof(LineageEntityType.BcPurchaseInvoice)));
-        db.ApOpenItems.RemoveRange(db.ApOpenItems);
-        db.BcPurchaseInvoices.RemoveRange(db.BcPurchaseInvoices);
+        await ArchiveLiveDatasetAsync(archiveAr: false, archiveAp: true, archivePartiesAndGl: false, cancellationToken);
+    }
+
+    private async Task ArchiveLiveDatasetAsync(
+        bool archiveAr,
+        bool archiveAp,
+        bool archivePartiesAndGl,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snapshotJson = await BuildCashflowSnapshotJsonAsync(cancellationToken);
+
+        var batchIds = new HashSet<Guid>();
+        if (archiveAr)
+        {
+            foreach (var id in await db.ArOpenItems.Where(x => x.ImportBatchId != null)
+                         .Select(x => x.ImportBatchId!.Value).Distinct().ToListAsync(cancellationToken))
+                batchIds.Add(id);
+            foreach (var id in await db.BcSalesInvoices.Where(x => x.ImportBatchId != null)
+                         .Select(x => x.ImportBatchId!.Value).Distinct().ToListAsync(cancellationToken))
+                batchIds.Add(id);
+        }
+
+        if (archiveAp)
+        {
+            foreach (var id in await db.ApOpenItems.Where(x => x.ImportBatchId != null)
+                         .Select(x => x.ImportBatchId!.Value).Distinct().ToListAsync(cancellationToken))
+                batchIds.Add(id);
+            foreach (var id in await db.BcPurchaseInvoices.Where(x => x.ImportBatchId != null)
+                         .Select(x => x.ImportBatchId!.Value).Distinct().ToListAsync(cancellationToken))
+                batchIds.Add(id);
+        }
+
+        if (batchIds.Count > 0)
+        {
+            var batches = await db.ImportBatches
+                .Where(b => batchIds.Contains(b.Id) && b.ArchivedAt == null)
+                .ToListAsync(cancellationToken);
+            foreach (var batch in batches)
+            {
+                batch.ArchivedAt = now;
+                if (string.IsNullOrWhiteSpace(batch.CashflowSnapshotJson))
+                    batch.CashflowSnapshotJson = snapshotJson;
+            }
+        }
+
+        if (archiveAr)
+        {
+            foreach (var row in await db.ArOpenItems.ToListAsync(cancellationToken))
+                row.IsLive = false;
+            foreach (var row in await db.BcSalesInvoices.ToListAsync(cancellationToken))
+                row.IsLive = false;
+        }
+
+        if (archiveAp)
+        {
+            foreach (var row in await db.ApOpenItems.ToListAsync(cancellationToken))
+                row.IsLive = false;
+            foreach (var row in await db.BcPurchaseInvoices.ToListAsync(cancellationToken))
+                row.IsLive = false;
+        }
+
+        if (archivePartiesAndGl)
+        {
+            foreach (var row in await db.BcCustomers.ToListAsync(cancellationToken))
+                row.IsLive = false;
+            foreach (var row in await db.BcVendors.ToListAsync(cancellationToken))
+                row.IsLive = false;
+            foreach (var row in await db.BcGlEntries.ToListAsync(cancellationToken))
+                row.IsLive = false;
+            db.HistoricalWeekStats.RemoveRange(db.HistoricalWeekStats);
+        }
+
+        // Forecasts always rebuild after import — archive live runs so history keeps prior lines.
+        foreach (var run in await db.ForecastRuns.ToListAsync(cancellationToken))
+            run.IsLive = false;
+
+        if (await db.ValidationResults.AnyAsync(cancellationToken))
+            db.ValidationResults.RemoveRange(db.ValidationResults);
+
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task ClearForecastsAsync(CancellationToken cancellationToken)
+    private async Task<string> BuildCashflowSnapshotJsonAsync(CancellationToken cancellationToken)
     {
-        db.ForecastAdjustments.RemoveRange(db.ForecastAdjustments);
-        db.ForecastLines.RemoveRange(db.ForecastLines);
-        db.ForecastRuns.RemoveRange(db.ForecastRuns);
-        await db.SaveChangesAsync(cancellationToken);
+        var run = await db.ForecastRuns.AsNoTracking()
+            .Include(r => r.Lines)
+            .OrderByDescending(r => r.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (run is null)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                openingCash = (decimal?)null,
+                closingCash = (decimal?)null,
+                netCash = (decimal?)null,
+                weekTotals = Array.Empty<object>(),
+                capturedAt = DateTimeOffset.UtcNow
+            }, JsonOptions);
+        }
+
+        var weekTotals = run.Lines
+            .GroupBy(l => l.WeekNumber)
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var inflow = g.Where(l => l.Flow == ForecastFlow.Inflow).Sum(l => l.Amount);
+                var outflow = g.Where(l => l.Flow == ForecastFlow.Outflow).Sum(l => l.Amount);
+                return new
+                {
+                    week = g.Key,
+                    inflow,
+                    outflow,
+                    net = inflow - outflow
+                };
+            })
+            .ToList();
+
+        var net = weekTotals.Sum(w => w.net);
+        var closing = run.OpeningCash + net;
+        return JsonSerializer.Serialize(new
+        {
+            openingCash = run.OpeningCash,
+            closingCash = closing,
+            netCash = net,
+            weekTotals,
+            capturedAt = DateTimeOffset.UtcNow,
+            forecastRunId = run.Id
+        }, JsonOptions);
     }
 
     public async Task SetOpeningCashAsync(decimal amount, CancellationToken cancellationToken = default)

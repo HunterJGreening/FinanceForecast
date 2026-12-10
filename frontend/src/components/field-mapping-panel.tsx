@@ -15,6 +15,7 @@ export function FieldMappingPanel({
   activeField = null,
   onActiveFieldChange,
   onSourceChange,
+  maxHeightClass = "max-h-56",
 }: {
   title?: string;
   description?: string;
@@ -26,6 +27,7 @@ export function FieldMappingPanel({
   activeField?: string | null;
   onActiveFieldChange?: (targetField: string | null) => void;
   onSourceChange?: (targetField: string, sourceColumn: string | null) => void;
+  maxHeightClass?: string;
 }) {
   if (!mappings.length) {
     return (
@@ -54,7 +56,7 @@ export function FieldMappingPanel({
           )}
         </div>
       </div>
-      <div className="max-h-56 overflow-auto">
+      <div className={cn("overflow-auto", maxHeightClass)}>
         <table className="w-full min-w-[28rem] border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-surface">
             <tr className="border-b border-border text-[10px] uppercase tracking-[0.1em] text-muted">

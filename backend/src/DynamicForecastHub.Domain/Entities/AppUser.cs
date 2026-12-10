@@ -13,7 +13,7 @@ public class AppUser
     /// <summary>starter | growth | scale</summary>
     public string SubscriptionPlan { get; set; } = "starter";
 
-    /// <summary>Stored payment metadata only — never full PAN or CVV.</summary>
+    /// <summary>Stored payment metadata only — never full PAN or CVV. Reserved for future Stripe.</summary>
     public string? CardBrand { get; set; }
     public string? CardLast4 { get; set; }
     public int? CardExpMonth { get; set; }
@@ -22,6 +22,17 @@ public class AppUser
 
     public string? PasswordResetTokenHash { get; set; }
     public DateTimeOffset? PasswordResetExpiresAt { get; set; }
+
+    public bool EmailConfirmed { get; set; }
+    public string? EmailConfirmTokenHash { get; set; }
+    public DateTimeOffset? EmailConfirmExpiresAt { get; set; }
+
+    public int FailedLoginCount { get; set; }
+    public DateTimeOffset? LockoutEndUtc { get; set; }
+
+    public bool MfaEnabled { get; set; }
+    public string? MfaSecretProtected { get; set; }
+    public string? MfaRecoveryCodeHashesJson { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

@@ -12,6 +12,7 @@ namespace DynamicForecastHub.Api.Controllers;
 public sealed class ImportsController(
     IMockBcImportService importService,
     IForecastEngine engine,
+    IImportHistoryService history,
     AppDbContext db) : ControllerBase
 {
     [HttpPost("run")]
@@ -32,6 +33,17 @@ public sealed class ImportsController(
             .Take(20)
             .ToListAsync(ct);
         return Ok(batches);
+    }
+
+    [HttpGet("history")]
+    public async Task<IActionResult> History(CancellationToken ct) =>
+        Ok(await history.ListAsync(ct));
+
+    [HttpGet("history/{batchId:guid}")]
+    public async Task<IActionResult> HistoryDetail(Guid batchId, CancellationToken ct)
+    {
+        var detail = await history.GetAsync(batchId, ct);
+        return detail is null ? NotFound() : Ok(detail);
     }
 
     [HttpGet("latest")]

@@ -1,3 +1,4 @@
+using DynamicForecastHub.Api.Security;
 using DynamicForecastHub.Application.Abstractions;
 using DynamicForecastHub.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
@@ -13,8 +14,7 @@ public sealed class ForecastsController(
     IForecastQueryService queries,
     IExcelImportService excel,
     IPaymentHistoryCsvImportService paymentCsv,
-    IDataSourceConnectionService connections,
-    IPlannedCashService plannedCash) : ControllerBase
+    IDataSourceConnectionService connections) : ControllerBase
 {
     [HttpPost("run")]
     public async Task<IActionResult> Run(CancellationToken ct)
@@ -91,9 +91,16 @@ public sealed class ForecastsController(
         if (file is null || file.Length == 0)
             return BadRequest(new { message = "Choose the CSV or Excel file to push into." });
 
+        var uploadedKind = UploadedFileKind(file.FileName);
+        if (UploadFileValidator.Validate(
+                file,
+                uploadedKind == "csv" ? [".csv"] : uploadedKind == "xlsx" ? [".xlsx"] : [".csv", ".xlsx"])
+            is { } invalid)
+            return invalid;
+
         var status = await connections.GetStatusAsync(ct);
         var expected = ActiveFileKind(status);
-        var uploaded = UploadedFileKind(file.FileName);
+        var uploaded = uploadedKind;
         var csvSide = ParseCsvSide(side);
 
         if (expected == "other")
@@ -174,15 +181,12 @@ public sealed class ForecastsController(
             xlsxName);
     }
 
-    /// <summary>csv, xlsx, or other (Business Central / demo — nothing to write into).</summary>
+    /// <summary>csv, or other (demo mock — nothing to write into).</summary>
     private static string? ActiveFileKind(DataSourceStatusDto status)
     {
         if (string.Equals(status.ActiveSource, "PaymentHistoryCsv", StringComparison.OrdinalIgnoreCase))
             return "csv";
-        if (string.Equals(status.ActiveSource, "ExcelUpload", StringComparison.OrdinalIgnoreCase))
-            return "xlsx";
-        if (string.Equals(status.ActiveSource, "BusinessCentral", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(status.ActiveSource, "MockBusinessCentral", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(status.ActiveSource, "MockBusinessCentral", StringComparison.OrdinalIgnoreCase))
             return "other";
         return null;
     }
@@ -220,28 +224,6 @@ public sealed class ForecastsController(
                      .Where(n => !string.IsNullOrWhiteSpace(n)))
                  ?? "your payment CSV"
         };
-
-    [HttpGet("planned-cash")]
-    public async Task<IActionResult> GetPlannedCash(CancellationToken ct) =>
-        Ok(await plannedCash.GetAsync(ct));
-
-    /// <summary>
-    /// Enter a planned amount for utilities / tax / debt / etc. (or planned inflows).
-    /// Use repeatWeekly to fill every week; amount 0 clears.
-    /// </summary>
-    [HttpPost("planned-cash")]
-    public async Task<IActionResult> SetPlannedCash([FromBody] SetPlannedCashRequest request, CancellationToken ct)
-    {
-        try
-        {
-            var sheet = await plannedCash.SetAsync(request, User.Identity?.Name ?? "unknown", ct);
-            return Ok(sheet);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-    }
 
     [HttpPost("adjustments")]
     public async Task<IActionResult> Adjust([FromBody] CreateAdjustmentRequest request, CancellationToken ct)

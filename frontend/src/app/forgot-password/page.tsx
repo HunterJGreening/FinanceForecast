@@ -66,7 +66,8 @@ export default function ForgotPasswordPage() {
       {step === "request" ? (
         <form onSubmit={onRequest} className="space-y-4">
           <p className="text-sm text-[#5c616b]">
-            Enter the email on your account and we will issue a reset code.
+            Enter the email on your account. A reset code is emailed when SMTP is configured;
+            in local Development it is also written to the API console.
           </p>
           <label className="block">
             <span className="text-sm font-medium text-[#1d1f24]">Email</span>

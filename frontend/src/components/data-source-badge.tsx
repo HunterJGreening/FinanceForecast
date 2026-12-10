@@ -47,25 +47,6 @@ function datasetsFrom(status: DataSourceStatusDto | null): DatasetChip[] {
       meta: `${status.csvApCount.toLocaleString()} rows`,
     });
   }
-  if (
-    status.activeSource === "ExcelUpload" ||
-    status.excelFileName
-  ) {
-    items.push({
-      id: "excel",
-      kind: "Excel",
-      name: status.excelFileName ?? status.csvFileName ?? "Workbook",
-      meta: status.activeSource === "ExcelUpload" ? "active" : undefined,
-    });
-  }
-  if (status.activeSource === "BusinessCentral" || status.bcConnected) {
-    items.push({
-      id: "bc",
-      kind: "BC",
-      name: status.bcCompanyId ? `Company ${status.bcCompanyId}` : "Business Central",
-      meta: status.bcConnected ? "connected" : status.bcConfigured ? "configured" : undefined,
-    });
-  }
   if (status.activeSource === "MockBusinessCentral") {
     items.push({
       id: "demo",
@@ -85,7 +66,7 @@ function datasetsFrom(status: DataSourceStatusDto | null): DatasetChip[] {
   return items;
 }
 
-function summaryLabel(datasets: DatasetChip[], status: DataSourceStatusDto | null) {
+function summaryLabel(datasets: DatasetChip[]) {
   if (datasets.length === 0) return { title: "No data yet", tone: "neutral" as const };
 
   if (datasets.length === 1) {
@@ -112,10 +93,7 @@ function summaryLabel(datasets: DatasetChip[], status: DataSourceStatusDto | nul
   const unique = [...new Set(kinds)];
   return {
     title: unique.join(" · "),
-    tone:
-      status?.activeSource === "BusinessCentral" || status?.bcConnected
-        ? ("accent" as const)
-        : ("success" as const),
+    tone: "success" as const,
   };
 }
 
@@ -164,7 +142,7 @@ export function DataSourceBadge() {
   }, [open]);
 
   const datasets = datasetsFrom(status);
-  const meta = summaryLabel(datasets, status);
+  const meta = summaryLabel(datasets);
   const tones = {
     accent: "bg-accent-soft text-accent border-accent/30",
     success: "bg-[rgba(47,107,79,0.1)] text-success border-[rgba(47,107,79,0.25)]",
@@ -205,7 +183,7 @@ export function DataSourceBadge() {
           </div>
           {datasets.length === 0 ? (
             <div className="px-3 py-3 text-xs text-muted">
-              Import AR/AP CSV, Excel, or bank extract from Data Sources / Bank Transactions.
+              Import AR/AP CSV from Data Sources, or bank extract from Bank Transactions.
             </div>
           ) : (
             <ul className="max-h-64 overflow-auto py-1">

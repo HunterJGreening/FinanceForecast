@@ -29,6 +29,7 @@ public interface IAppDbContext
     DbSet<BankTransaction> BankTransactions { get; }
     DbSet<BankCategorisationRule> BankCategorisationRules { get; }
     DbSet<ForecastSnapshot> ForecastSnapshots { get; }
+    DbSet<FinanceHistoryWeek> FinanceHistoryWeeks { get; }
     DbSet<FxRate> FxRates { get; }
     DbSet<SupplierCurrencyRule> SupplierCurrencyRules { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

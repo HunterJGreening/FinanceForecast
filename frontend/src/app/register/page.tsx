@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import {
   AuthLayout,
-  AuthSocialButtons,
   authFieldClass,
   authPrimaryBtnClass,
 } from "@/components/auth-layout";
@@ -15,9 +14,9 @@ import { cn } from "@/lib/utils";
 import { Eye, EyeOff } from "lucide-react";
 
 const plans = [
-  { id: "starter", label: "Starter", price: "$29/mo" },
-  { id: "growth", label: "Growth", price: "$79/mo" },
-  { id: "scale", label: "Scale", price: "$149/mo" },
+  { id: "starter", label: "Starter" },
+  { id: "growth", label: "Growth" },
+  { id: "scale", label: "Scale" },
 ];
 
 function RegisterForm() {
@@ -31,16 +30,11 @@ function RegisterForm() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
   const [plan, setPlan] = useState(
     plans.some((p) => p.id === planFromQuery) ? planFromQuery : "starter",
   );
-  const [billingName, setBillingName] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [expMonth, setExpMonth] = useState("");
-  const [expYear, setExpYear] = useState("");
-  const [cvc, setCvc] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -70,6 +64,7 @@ function RegisterForm() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     if (!passwordChecks.every((c) => c.ok)) {
       setError("Password does not meet the requirements.");
       return;
@@ -80,22 +75,15 @@ function RegisterForm() {
     }
     setBusy(true);
     try {
-      void remember;
-      await register({
+      const result = await register({
         email: email.trim(),
         password,
         phoneNumber: phone.trim(),
         displayName: displayName.trim() || undefined,
         subscriptionPlan: plan,
-        paymentMethod: {
-          cardNumber: cardNumber.replace(/\s/g, ""),
-          expMonth,
-          expYear,
-          cvc,
-          billingName: billingName.trim(),
-        },
       });
-      router.replace("/dashboard");
+      setInfo(result.message);
+      router.push(`/confirm-email?email=${encodeURIComponent(email.trim())}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create account.");
     } finally {
@@ -105,8 +93,6 @@ function RegisterForm() {
 
   return (
     <AuthLayout headline="Build clarity into your cash forecast">
-      <AuthSocialButtons />
-
       <form onSubmit={onSubmit} className="space-y-4">
         <label className="block">
           <span className="text-sm font-medium text-[#1d1f24]">Name</span>
@@ -189,16 +175,6 @@ function RegisterForm() {
           </ul>
         </div>
 
-        <label className="flex items-start gap-2.5 text-sm text-[#1d1f24]">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-[#cfd2d8] accent-accent"
-          />
-          <span>Save email and login method on this device</span>
-        </label>
-
         <fieldset>
           <legend className="text-sm font-medium text-[#1d1f24]">Subscription</legend>
           <div className="mt-2 grid grid-cols-3 gap-2">
@@ -215,82 +191,12 @@ function RegisterForm() {
                 )}
               >
                 <span className="block text-sm font-semibold text-[#1d1f24]">{p.label}</span>
-                <span className="block text-xs text-[#5c616b]">{p.price}</span>
               </button>
             ))}
           </div>
-        </fieldset>
-
-        <fieldset className="space-y-3 border-t border-[#e6e7eb] pt-4">
-          <legend className="text-sm font-medium text-[#1d1f24]">Payment method</legend>
-          <p className="text-xs text-[#5c616b]">
-            Only brand, last four digits, and expiry are stored — never the full number or CVC.
+          <p className="mt-2 text-xs text-[#5c616b]">
+            Billing details are set up after you confirm your email. Card entry is not collected here.
           </p>
-          <label className="block">
-            <span className="text-sm font-medium text-[#1d1f24]">Name on card</span>
-            <input
-              type="text"
-              autoComplete="cc-name"
-              required
-              value={billingName}
-              onChange={(e) => setBillingName(e.target.value)}
-              className={authFieldClass}
-            />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium text-[#1d1f24]">Card number</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="cc-number"
-              required
-              value={cardNumber}
-              onChange={(e) => setCardNumber(e.target.value)}
-              placeholder="4242 4242 4242 4242"
-              className={authFieldClass}
-            />
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="block">
-              <span className="text-sm font-medium text-[#1d1f24]">MM</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="cc-exp-month"
-                required
-                maxLength={2}
-                value={expMonth}
-                onChange={(e) => setExpMonth(e.target.value)}
-                className={authFieldClass}
-              />
-            </label>
-            <label className="block">
-              <span className="text-sm font-medium text-[#1d1f24]">YY</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="cc-exp-year"
-                required
-                maxLength={4}
-                value={expYear}
-                onChange={(e) => setExpYear(e.target.value)}
-                className={authFieldClass}
-              />
-            </label>
-            <label className="block">
-              <span className="text-sm font-medium text-[#1d1f24]">CVC</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="cc-csc"
-                required
-                maxLength={4}
-                value={cvc}
-                onChange={(e) => setCvc(e.target.value)}
-                className={authFieldClass}
-              />
-            </label>
-          </div>
         </fieldset>
 
         <p className="text-xs leading-relaxed text-[#5c616b]">
@@ -298,6 +204,7 @@ function RegisterForm() {
         </p>
 
         {error ? <p className="text-sm text-danger">{error}</p> : null}
+        {info ? <p className="text-sm text-success">{info}</p> : null}
 
         <button type="submit" disabled={busy} className={authPrimaryBtnClass}>
           {busy ? "Creating…" : "Sign up"}

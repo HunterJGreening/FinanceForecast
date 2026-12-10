@@ -77,7 +77,7 @@ public sealed class BusinessCentralImportService(
 
         await writer.ClearOperationalDatasetAsync(cancellationToken);
 
-        var batch = await writer.BeginBatchAsync("BusinessCentral", cancellationToken);
+        var batch = await writer.BeginBatchAsync("BusinessCentral", cancellationToken: cancellationToken);
         try
         {
             var token = await GetTokenAsync(settings.TenantId, settings.ClientId, secret!, cancellationToken);

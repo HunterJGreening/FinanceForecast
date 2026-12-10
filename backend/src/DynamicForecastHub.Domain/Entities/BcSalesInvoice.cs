@@ -16,4 +16,5 @@ public class BcSalesInvoice : IOwnedEntity
     public string Status { get; set; } = "Open";
     public string SourcePayloadJson { get; set; } = "{}";
     public Guid? ImportBatchId { get; set; }
+    public bool IsLive { get; set; } = true;
 }

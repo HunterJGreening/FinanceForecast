@@ -8,7 +8,6 @@ namespace DynamicForecastHub.Infrastructure.Bc;
 public sealed class DataSourceConnectionService(
     AppDbContext db,
     IOpenItemImportWriter writer,
-    IBusinessCentralSettingsStore bcSettings,
     IAuditService audit) : IDataSourceConnectionService
 {
     private const string ActiveKey = "DataSource:Active";
@@ -42,7 +41,6 @@ public sealed class DataSourceConnectionService(
                                              || !string.IsNullOrWhiteSpace(csvArFile)
                                              || !string.IsNullOrWhiteSpace(csvApFile)));
 
-        // Legacy single-filename installs: infer side from counts and/or file name.
         if (string.IsNullOrWhiteSpace(csvArFile) && string.IsNullOrWhiteSpace(csvApFile)
             && !string.IsNullOrWhiteSpace(legacyCsvFile))
         {
@@ -55,27 +53,15 @@ public sealed class DataSourceConnectionService(
             else if (csvPurchases > 0 && csvSales == 0) csvApFile = legacyCsvFile;
             else if (looksAp && !looksAr) csvApFile = legacyCsvFile;
             else if (looksAr && !looksAp) csvArFile = legacyCsvFile;
-            // Both sides present with an ambiguous legacy name: leave slots empty so push asks for both.
         }
 
         var displayName = FormatCsvDisplayName(csvArFile, csvApFile, legacyCsvFile);
-
-        var bc = await bcSettings.GetAsync(cancellationToken);
-        var bcConfigured = !string.IsNullOrWhiteSpace(bc.TenantId)
-                           && !string.IsNullOrWhiteSpace(bc.ClientId)
-                           && !string.IsNullOrWhiteSpace(bc.CompanyId);
-        var bcConnected = string.Equals(active, "BusinessCentral", StringComparison.OrdinalIgnoreCase);
 
         var latest = await db.ImportBatches.AsNoTracking()
             .OrderByDescending(b => b.StartedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
         var excelFile = map.GetValueOrDefault(ExcelFileKey);
-        if (string.IsNullOrWhiteSpace(excelFile)
-            && string.Equals(active, "ExcelUpload", StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(legacyCsvFile))
-            excelFile = legacyCsvFile;
-
         var bankCount = await db.BankTransactions.AsNoTracking().CountAsync(cancellationToken);
 
         return new DataSourceStatusDto(
@@ -87,10 +73,10 @@ public sealed class DataSourceConnectionService(
             csvAt,
             csvSales,
             csvPurchases,
-            bcConfigured,
-            bcConnected,
-            string.IsNullOrWhiteSpace(bc.TenantId) ? null : bc.TenantId,
-            string.IsNullOrWhiteSpace(bc.CompanyId) ? null : bc.CompanyId,
+            BcConfigured: false,
+            BcConnected: false,
+            BcTenantId: null,
+            BcCompanyId: null,
             latest,
             string.IsNullOrWhiteSpace(excelFile) ? null : excelFile,
             bankCount);
@@ -104,11 +90,6 @@ public sealed class DataSourceConnectionService(
         CancellationToken cancellationToken = default)
     {
         await Upsert(ActiveKey, source, cancellationToken);
-        if (string.Equals(source, "ExcelUpload", StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(fileName))
-        {
-            await Upsert(ExcelFileKey, fileName, cancellationToken);
-        }
 
         if (string.Equals(source, "PaymentHistoryCsv", StringComparison.OrdinalIgnoreCase))
         {
@@ -144,7 +125,6 @@ public sealed class DataSourceConnectionService(
                     await ClearKey(CsvArFileKey, cancellationToken);
                 }
 
-                // Keep legacy single key as a compact display fallback.
                 await Upsert(
                     CsvFileKey,
                     FormatCsvDisplayName(arName, apName, fileName) ?? fileName,
@@ -160,37 +140,12 @@ public sealed class DataSourceConnectionService(
     public async Task<DataSourceStatusDto> DisconnectCsvAsync(
         string actor, CancellationToken cancellationToken = default)
     {
-        // Wipe AR/AP, parties, GL, hist averages, forecasts — nothing left on screen.
+        // Archive live AR/AP/forecasts; keep ImportBatches for history.
         await writer.ClearOperationalDatasetAsync(cancellationToken);
-        await ClearImportBatchesAsync(cancellationToken);
         await ClearSourceMetaAsync(cancellationToken);
 
         await audit.WriteAsync(actor, "DataSource.Disconnect", "PaymentHistoryCsv", null,
-            new { clearedAll = true }, cancellationToken);
-
-        return await GetStatusAsync(cancellationToken);
-    }
-
-    public async Task<DataSourceStatusDto> DisconnectBusinessCentralAsync(
-        string actor, CancellationToken cancellationToken = default)
-    {
-        var active = await db.AppSettings.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Key == ActiveKey, cancellationToken);
-        var wasActive = active is not null
-            && string.Equals(active.Value, "BusinessCentral", StringComparison.OrdinalIgnoreCase);
-
-        await bcSettings.ClearAsync(cancellationToken);
-
-        if (wasActive)
-        {
-            await writer.ClearOperationalDatasetAsync(cancellationToken);
-            await ClearImportBatchesAsync(cancellationToken);
-        }
-
-        await ClearActiveIfAsync("BusinessCentral", cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
-        await audit.WriteAsync(actor, "DataSource.Disconnect", "BusinessCentral", null,
-            new { cleared = true, clearedData = wasActive }, cancellationToken);
+            new { archivedLive = true }, cancellationToken);
 
         return await GetStatusAsync(cancellationToken);
     }
@@ -205,12 +160,6 @@ public sealed class DataSourceConnectionService(
         return string.IsNullOrWhiteSpace(legacy) ? null : legacy;
     }
 
-    private async Task ClearImportBatchesAsync(CancellationToken cancellationToken)
-    {
-        db.ImportBatches.RemoveRange(db.ImportBatches);
-        await db.SaveChangesAsync(cancellationToken);
-    }
-
     private async Task ClearSourceMetaAsync(CancellationToken cancellationToken)
     {
         var meta = await db.AppSettings
@@ -218,7 +167,8 @@ public sealed class DataSourceConnectionService(
                         || s.Key == CsvFileKey
                         || s.Key == CsvArFileKey
                         || s.Key == CsvApFileKey
-                        || s.Key == CsvAtKey)
+                        || s.Key == CsvAtKey
+                        || s.Key == ExcelFileKey)
             .ToListAsync(cancellationToken);
         foreach (var row in meta)
         {
@@ -226,14 +176,6 @@ public sealed class DataSourceConnectionService(
             else db.AppSettings.Remove(row);
         }
         await db.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task ClearActiveIfAsync(string source, CancellationToken cancellationToken)
-    {
-        var active = await db.AppSettings.FirstOrDefaultAsync(s => s.Key == ActiveKey, cancellationToken);
-        if (active is not null
-            && string.Equals(active.Value, source, StringComparison.OrdinalIgnoreCase))
-            active.Value = "None";
     }
 
     private async Task ClearKey(string key, CancellationToken ct)
