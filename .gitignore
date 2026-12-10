@@ -25,6 +25,8 @@ docs
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+frontend/.open-next/
+frontend/.wrangler/
 frontend/.env*.local
 
 # OS / IDE
